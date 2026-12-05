@@ -43,8 +43,11 @@ public final class CommandAIBot extends CommandBase {
             }
         } catch (Exception e) {
             e.printStackTrace();
+            StringBuilder where = new StringBuilder();
+            StackTraceElement[] frames = e.getStackTrace();
+            for (int i = 0; i < Math.min(4, frames.length); i++) where.append(" @ ").append(frames[i].toString());
             sender.sendMessage(new TextComponentString("[AiPlayers] Error "
-                    + e.getClass().getName() + ": " + e.getMessage()));
+                    + e.getClass().getName() + ": " + e.getMessage() + where));
         }
     }
 }
