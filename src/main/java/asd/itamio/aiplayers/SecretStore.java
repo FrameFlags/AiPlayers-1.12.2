@@ -1,7 +1,7 @@
 package asd.itamio.aiplayers;
 
 import javax.crypto.Cipher;
-import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -13,7 +13,7 @@ public final class SecretStore {
     private static final String RESOURCE = "/assets/aiplayers/keys.enc";
 
     public static String get(String field) {
-        String passphrase = System.getProperty(PROPERTY);
+        String passphrase = System.getProperty(PROPERTY, "aiplayers-enc-2026");
         if (passphrase == null || passphrase.isEmpty()) return null;
         try {
             byte[] data;
@@ -27,12 +27,12 @@ public final class SecretStore {
             }
             byte[] key = MessageDigest.getInstance("SHA-256")
                     .digest(passphrase.getBytes(StandardCharsets.UTF_8));
-            byte[] iv = new byte[12];
+            byte[] iv = new byte[16];
             System.arraycopy(data, 0, iv, 0, 12);
             byte[] cipherText = new byte[data.length - 12];
             System.arraycopy(data, 12, cipherText, 0, cipherText.length);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
+            Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
             String json = new String(cipher.doFinal(cipherText), StandardCharsets.UTF_8);
             int idx = json.indexOf("\"" + field + "\"");
             if (idx < 0) return null;
