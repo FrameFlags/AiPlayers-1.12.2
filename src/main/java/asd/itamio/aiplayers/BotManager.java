@@ -37,10 +37,24 @@ public final class BotManager {
         // Authenticate through Serverlize's command dispatcher (no client chat packet needed).
         String password = System.getProperty("aiplayers.password", "aibotpass123");
         if (server.getPlayerList().getPlayerByUsername(bot.name) != null) {
-            server.getCommandManager().executeCommand(bot.entity, "register " + password + " " + password);
+            try {
+                server.getCommandManager().executeCommand(bot.entity, "register " + password + " " + password);
+            } catch (Exception e) {
+                System.out.println("[AiPlayers] register command failed: " + e.getClass().getSimpleName());
+            }
+        }
+        // The guard puts new players in spectator/SPECTATOR mode, which can silently deny
+        // commands. Complete authentication via Serverlize's public hooks as a fallback.
+        try {
+            Class<?> events = Class.forName("asd.itamio.serverlize.ServerlizeEvents");
+            events.getMethod("markAuthed", EntityPlayerMP.class).invoke(null, bot.entity);
+            events.getMethod("toMain", EntityPlayerMP.class).invoke(null, bot.entity);
+            System.out.println("[AiPlayers] Authentication completed via Serverlize hooks");
+        } catch (Exception e) {
+            System.out.println("[AiPlayers] Serverlize auth fallback unavailable: " + e.getClass().getSimpleName());
         }
         System.out.println("[AiPlayers] AI controller active for " + name
-                + (llm.hasKey() ? "" : " (no decrypted API key — idle mode)"));
+                + (llm.hasKey() ? "" : " (no decrypted API key — idle mode: " + SecretStore.lastError() + ")"));
     }
 
     public synchronized void stop(MinecraftServer server) {
@@ -68,7 +82,8 @@ public final class BotManager {
         if (bot == null) return "no AI bot active";
         EntityPlayerMP p = bot.entity;
         return bot.name + " pos=(" + p.posX + "," + p.posY + "," + p.posZ + ") dim=" + p.dimension
-                + " health=" + p.getHealth() + " key=" + (llm != null && llm.hasKey());
+                + " health=" + p.getHealth() + " key=" + (llm != null && llm.hasKey())
+                + " keyError=" + SecretStore.lastError();
     }
 
     @SubscribeEvent

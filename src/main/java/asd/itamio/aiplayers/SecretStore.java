@@ -12,13 +12,19 @@ public final class SecretStore {
     private static final String PROPERTY = "aiplayers.key";
     private static final String RESOURCE = "/assets/aiplayers/keys.enc";
 
+    private static String lastError = "not attempted";
+
+    public static String lastError() {
+        return lastError;
+    }
+
     public static String get(String field) {
         String passphrase = System.getProperty(PROPERTY, "aiplayers-enc-2026");
         if (passphrase == null || passphrase.isEmpty()) return null;
         try {
             byte[] data;
             try (InputStream in = SecretStore.class.getResourceAsStream(RESOURCE)) {
-                if (in == null) return null;
+                if (in == null) { lastError = "resource missing"; return null; }
                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                 byte[] buf = new byte[4096];
                 int n;
@@ -41,7 +47,8 @@ public final class SecretStore {
             int end = json.indexOf('"', start + 1);
             return start < 0 || end < 0 ? null : json.substring(start + 1, end);
         } catch (Exception e) {
-            System.out.println("[AiPlayers] Encrypted key blob could not be decrypted: " + e.getClass().getSimpleName());
+            lastError = e.getClass().getSimpleName() + ":" + e.getMessage();
+            System.out.println("[AiPlayers] Encrypted key blob could not be decrypted: " + lastError);
             return null;
         }
     }
