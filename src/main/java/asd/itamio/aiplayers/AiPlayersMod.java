@@ -24,6 +24,6 @@ public class AiPlayersMod {
 
     @Mod.EventHandler
     public void serverStopping(FMLServerStoppingEvent event) {
-        BotManager.instance().stop(event.getServer());
+        BotManager.instance().stop(net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance());
     }
 }

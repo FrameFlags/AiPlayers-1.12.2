@@ -61,7 +61,7 @@ public final class AiActions {
             ItemStack stack = p.inventory.getStackInSlot(slot);
             if (stack == null || stack.isEmpty()) return;
             p.inventory.currentItem = slot;
-            p.interactionManager.processRightClickBlock(p, world, stack, EnumHand.MAIN_HAND,
+            p.interactionManager.processRightClickBlock(p, (WorldServer) world, stack, EnumHand.MAIN_HAND,
                     target, net.minecraft.util.EnumFacing.UP, 0.5F, 1.0F, 0.5F);
         } else if ("attack".equals(a.name)) {
             int id = args.get("id").getAsInt();
@@ -73,7 +73,7 @@ public final class AiActions {
             ItemStack stack = p.inventory.getStackInSlot(slot);
             if (stack == null || stack.isEmpty()) return;
             p.inventory.currentItem = slot;
-            stack.onItemRightClick(world, p, EnumHand.MAIN_HAND);
+            stack.useItemRightClick(world, p, EnumHand.MAIN_HAND);
         } else if ("chat".equals(a.name)) {
             String command = args.get("command").getAsString();
             if (!isAllowedCommand(command)) return;
@@ -91,8 +91,8 @@ public final class AiActions {
 
     private boolean nearHuman(BlockPos target, double radius) {
         EntityPlayerMP p = bot.entity;
-        for (EntityPlayerMP other : p.world.getMinecraftServer().getPlayerList().playerEntityList) {
-            if (other == p) continue;
+        for (net.minecraft.entity.player.Entity other : p.world.playerEntities) {
+            if (other == p || !(other instanceof EntityPlayerMP)) continue;
             if (other.getDistanceSq(target) < radius * radius) return true;
         }
         return false;

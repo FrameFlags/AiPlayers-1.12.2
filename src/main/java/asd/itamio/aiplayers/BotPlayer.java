@@ -49,7 +49,6 @@ public final class BotPlayer {
         // Forge-patched join path: adds the entity, fires login events, and broadcasts the tab-list ADD_PLAYER.
         server.getPlayerList().initializeConnectionToPlayer(bot.connection, bot.entity, bot.handler);
         bot.entity.setGameType(GameType.SURVIVAL);
-        bot.entity.setInvulnerable(false);
         System.out.println("[AiPlayers] Joined " + name + " as a real in-server player (uuid=" + uuid + ")");
         return bot;
     }
