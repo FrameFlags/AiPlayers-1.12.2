@@ -1,0 +1,123 @@
+package asd.itamio.aiplayers;
+
+import com.google.gson.JsonObject;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.WorldServer;
+
+import java.util.List;
+
+/** Whitelisted action execution. Every model suggestion is validated here. */
+public final class AiActions {
+    private final BotPlayer bot;
+
+    public AiActions(BotPlayer bot) {
+        this.bot = bot;
+    }
+
+    public void apply(List<LLMController.Action> actions) {
+        bot.forward = 0.0F;
+        bot.strafe = 0.0F;
+        bot.jump = false;
+        bot.sprint = false;
+        for (LLMController.Action a : actions) {
+            try {
+                execute(a);
+            } catch (Exception e) {
+                System.out.println("[AiPlayers] Action " + a.name + " rejected: " + e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void execute(LLMController.Action a) {
+        JsonObject args = a.args;
+        EntityPlayerMP p = bot.entity;
+        WorldServer world = p.world;
+        if ("moveTo".equals(a.name)) {
+            double x = args.get("x").getAsDouble();
+            double z = args.get("z").getAsDouble();
+            double dx = x - p.posX;
+            double dz = z - p.posZ;
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist < 1.5D) return;
+            p.rotationYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            p.rotationPitch = 0.0F;
+            if (p.getEntityId() > 0) p.setRotationYawHead(p.rotationYaw);
+            bot.forward = 1.0F;
+            bot.sprint = dist > 12.0D;
+        } else if ("dig".equals(a.name)) {
+            BlockPos target = pos(args);
+            if (nearHuman(target, 16.0D)) return;
+            p.interactionManager.tryHarvestBlock(target);
+        } else if ("place".equals(a.name)) {
+            BlockPos target = pos(args);
+            if (nearHuman(target, 16.0D)) return;
+            int slot = args.get("slot").getAsInt();
+            if (slot < 0 || slot > 8) return;
+            ItemStack stack = p.inventory.getStackInSlot(slot);
+            if (stack == null || stack.isEmpty()) return;
+            p.inventory.currentItem = slot;
+            p.interactionManager.processRightClickBlock(p, world, stack, EnumHand.MAIN_HAND,
+                    target, net.minecraft.util.EnumFacing.UP, 0.5F, 1.0F, 0.5F);
+        } else if ("attack".equals(a.name)) {
+            int id = args.get("id").getAsInt();
+            Entity target = world.getEntityByID(id);
+            if (target != null && target != p) p.attackTargetEntityWithCurrentItem(target);
+        } else if ("useItem".equals(a.name)) {
+            int slot = args.get("slot").getAsInt();
+            if (slot < 0 || slot > 8) return;
+            ItemStack stack = p.inventory.getStackInSlot(slot);
+            if (stack == null || stack.isEmpty()) return;
+            p.inventory.currentItem = slot;
+            stack.onItemRightClick(world, p, EnumHand.MAIN_HAND);
+        } else if ("chat".equals(a.name)) {
+            String command = args.get("command").getAsString();
+            if (!isAllowedCommand(command)) return;
+            MinecraftServer server = world.getMinecraftServer();
+            server.getCommandManager().executeCommand(p, command);
+        } else if ("wait".equals(a.name)) {
+            bot.forward = 0.0F;
+            bot.strafe = 0.0F;
+        }
+    }
+
+    private static BlockPos pos(JsonObject args) {
+        return new BlockPos(args.get("x").getAsInt(), args.get("y").getAsInt(), args.get("z").getAsInt());
+    }
+
+    private boolean nearHuman(BlockPos target, double radius) {
+        EntityPlayerMP p = bot.entity;
+        for (EntityPlayerMP other : p.world.getMinecraftServer().getPlayerList().playerEntityList) {
+            if (other == p) continue;
+            if (other.getDistanceSq(target) < radius * radius) return true;
+        }
+        return false;
+    }
+
+    private static boolean isAllowedCommand(String command) {
+        if (command == null || command.length() > 120) return false;
+        String lower = command.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("/")) lower = lower.substring(1);
+        if (lower.startsWith("op ") || lower.startsWith("give ") || lower.startsWith("tp ")
+                || lower.startsWith("setblock ") || lower.startsWith("kill ") || lower.startsWith("gamerule ")) {
+            return false;
+        }
+        return lower.startsWith("register ") || lower.startsWith("login ") || lower.startsWith("sellhand")
+                || lower.startsWith("balance ") || lower.startsWith("bal ") || lower.startsWith("buy ")
+                || lower.startsWith("shop") || lower.startsWith("pay ");
+    }
+
+    /** Applies movement intent once per tick (1.12.2 already runs player physics server-side). */
+    public void applyMovement() {
+        EntityPlayerMP p = bot.entity;
+        p.moveForward = bot.forward;
+        p.moveStrafing = bot.strafe;
+        p.moveVertical = 0.0F;
+        p.setJumping(bot.jump);
+        p.setSprinting(bot.sprint);
+    }
+}

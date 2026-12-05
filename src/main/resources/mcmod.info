@@ -1,0 +1,11 @@
+[
+  {
+    "modid": "aiplayers",
+    "name": "AiPlayers",
+    "description": "Console-spawned, LLM-controlled in-server players that appear in tab and follow all server-side mod rules.",
+    "version": "1.0.0",
+    "mcversion": "1.12.2",
+    "authorList": ["itamio"],
+    "dependencies": []
+  }
+]

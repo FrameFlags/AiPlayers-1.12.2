@@ -1,0 +1,211 @@
+package asd.itamio.aiplayers;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.math.BlockPos;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/** One bounded OpenAI-compatible tool-call loop; failures never propagate into server ticks. */
+public final class LLMController {
+    public static final class Action {
+        public final String name;
+        public final JsonObject args;
+        public Action(String name, JsonObject args) { this.name = name; this.args = args; }
+    }
+
+    private final AiConfig config;
+    private final String primaryKey;
+    private final String fallbackKey;
+    private boolean primaryBroken;
+
+    public LLMController(AiConfig config) {
+        this.config = config;
+        this.primaryKey = SecretStore.get(config.primaryKeyField);
+        this.fallbackKey = SecretStore.get(config.fallbackKeyField);
+    }
+
+    public boolean hasKey() {
+        return (primaryKey != null && !primaryKey.isEmpty()) || (fallbackKey != null && !fallbackKey.isEmpty());
+    }
+
+    public List<Action> decide(JsonObject observation) {
+        List<Action> actions = new ArrayList<Action>();
+        if (!hasKey()) return actions;
+        String system = "You control one Minecraft player in a survival world. Goal: survive, gather wood and food, "
+                + "build a small base, farm, defend against mobs, and trade using /sellhand and /buy. "
+                + "Use tools only. Never break blocks within 16 blocks of a human player. Never use /op, /give, or teleport other players.";
+        JsonObject request = new JsonObject();
+        request.addProperty("model", config.primaryModel);
+        JsonArray messages = new JsonArray();
+        JsonObject sys = new JsonObject();
+        sys.addProperty("role", "system");
+        sys.addProperty("content", system);
+        JsonObject user = new JsonObject();
+        user.addProperty("role", "user");
+        user.addProperty("content", observation.toString());
+        messages.add(sys);
+        messages.add(user);
+        request.add("messages", messages);
+        request.add("tools", tools());
+        request.addProperty("max_tokens", config.maxTokens);
+        request.addProperty("temperature", 0.2);
+
+        try {
+            JsonObject response = null;
+            if (!primaryBroken && primaryKey != null) {
+                try {
+                    request.addProperty("model", config.primaryModel);
+                    response = call(config.primaryEndpoint, primaryKey, request);
+                } catch (Exception e) {
+                    primaryBroken = true;
+                    System.out.println("[AiPlayers] Primary model unavailable; switching to fallback: " + e.getClass().getSimpleName());
+                }
+            }
+            if (response == null && fallbackKey != null) {
+                request.addProperty("model", config.fallbackModel);
+                response = call(config.fallbackEndpoint, fallbackKey, request);
+            }
+            if (response == null) return actions;
+            JsonArray choices = response.getAsJsonArray("choices");
+            if (choices == null || choices.size() == 0) return actions;
+            JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+            JsonArray calls = message == null ? null : message.getAsJsonArray("tool_calls");
+            if (calls == null) return actions;
+            JsonParser parser = new JsonParser();
+            for (JsonElement e : calls) {
+                try {
+                    JsonObject fn = e.getAsJsonObject().getAsJsonObject("function");
+                    String name = fn.get("name").getAsString();
+                    JsonObject args = parser.parse(fn.get("arguments").getAsString()).getAsJsonObject();
+                    actions.add(new Action(name, args));
+                } catch (Exception ignored) {
+                }
+                if (actions.size() >= 6) break;
+            }
+        } catch (Exception e) {
+            System.out.println("[AiPlayers] Model decision failed, idling: " + e.getClass().getSimpleName());
+        }
+        return actions;
+    }
+
+    private JsonObject call(String endpoint, String key, JsonObject request) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("Authorization", "Bearer " + key);
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(config.timeoutMs);
+        conn.setDoOutput(true);
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(request.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            throw new IllegalStateException("HTTP " + code);
+        }
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line);
+        }
+        return new JsonParser().parse(sb.toString()).getAsJsonObject();
+    }
+
+    private static JsonObject fn(String name, String description, String params) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("name", name);
+        obj.addProperty("description", description);
+        obj.add("parameters", new JsonParser().parse(params).getAsJsonObject());
+        JsonObject wrapper = new JsonObject();
+        wrapper.addProperty("type", "function");
+        wrapper.add("function", obj);
+        return wrapper;
+    }
+
+    private JsonArray tools() {
+        JsonArray a = new JsonArray();
+        a.add(fn("moveTo", "Walk toward a block coordinate", "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"number\"},\"z\":{\"type\":\"number\"}},\"required\":[\"x\",\"z\"]}"));
+        a.add(fn("dig", "Break one block at a coordinate", "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"z\":{\"type\":\"integer\"}},\"required\":[\"x\",\"y\",\"z\"]}"));
+        a.add(fn("place", "Place inventory slot block at a coordinate", "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"z\":{\"type\":\"integer\"},\"slot\":{\"type\":\"integer\"}},\"required\":[\"x\",\"y\",\"z\",\"slot\"]}"));
+        a.add(fn("attack", "Attack a nearby entity by id", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}"));
+        a.add(fn("useItem", "Use the item in an inventory slot", "{\"type\":\"object\",\"properties\":{\"slot\":{\"type\":\"integer\"}},\"required\":[\"slot\"]}"));
+        a.add(fn("chat", "Run a server command as this player", "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}"));
+        a.add(fn("wait", "Idle for a number of ticks", "{\"type\":\"object\",\"properties\":{\"ticks\":{\"type\":\"integer\"}},\"required\":[\"ticks\"]}"));
+        return a;
+    }
+
+    /** Structured, bounded view of the bot and its surroundings. */
+    public static JsonObject observe(BotPlayer bot, long ticks) {
+        EntityPlayerMP p = bot.entity;
+        JsonObject o = new JsonObject();
+        o.addProperty("tick", ticks);
+        o.addProperty("name", p.getName());
+        JsonObject pos = new JsonObject();
+        pos.addProperty("x", p.posX);
+        pos.addProperty("y", p.posY);
+        pos.addProperty("z", p.posZ);
+        pos.addProperty("dim", p.dimension);
+        pos.addProperty("yaw", p.rotationYaw);
+        o.add("pos", pos);
+        o.addProperty("health", p.getHealth());
+        o.addProperty("hunger", p.getFoodStats().getFoodLevel());
+        JsonArray inv = new JsonArray();
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = p.inventory.getStackInSlot(i);
+            if (s == null || s.isEmpty()) continue;
+            JsonObject item = new JsonObject();
+            item.addProperty("slot", i);
+            item.addProperty("id", s.getItem().getRegistryName() == null ? "?" : s.getItem().getRegistryName().toString());
+            item.addProperty("count", s.getCount());
+            inv.add(item);
+        }
+        o.add("inventory", inv);
+
+        BlockPos origin = p.getPosition();
+        JsonArray blocks = new JsonArray();
+        for (int dy = -1; dy <= 1 && blocks.size() < 120; dy++) {
+            for (int dx = -4; dx <= 4 && blocks.size() < 120; dx++) {
+                for (int dz = -4; dz <= 4 && blocks.size() < 120; dz++) {
+                    BlockPos bp = origin.add(dx, dy, dz);
+                    JsonObject b = new JsonObject();
+                    b.addProperty("x", bp.getX());
+                    b.addProperty("y", bp.getY());
+                    b.addProperty("z", bp.getZ());
+                    b.addProperty("block", p.world.getBlockState(bp).getBlock().getRegistryName().toString());
+                    blocks.add(b);
+                }
+            }
+        }
+        o.add("blocks", blocks);
+
+        JsonArray entities = new JsonArray();
+        for (Entity e : p.world.getEntitiesWithinAABB(Entity.class,
+                new AxisAlignedBB(origin.add(-16, -8, -16), origin.add(16, 16, 16)))) {
+            if (e == p) continue;
+            JsonObject en = new JsonObject();
+            en.addProperty("id", e.getEntityId());
+            en.addProperty("type", e.getName());
+            en.addProperty("x", e.posX);
+            en.addProperty("y", e.posY);
+            en.addProperty("z", e.posZ);
+            entities.add(en);
+            if (entities.size() >= 24) break;
+        }
+        o.add("entities", entities);
+        return o;
+    }
+}
