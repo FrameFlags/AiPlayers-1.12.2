@@ -36,7 +36,7 @@ public final class AiActions {
     private void execute(LLMController.Action a) {
         JsonObject args = a.args;
         EntityPlayerMP p = bot.entity;
-        WorldServer world = p.world;
+        net.minecraft.world.World world = p.world;
         if ("moveTo".equals(a.name)) {
             double x = args.get("x").getAsDouble();
             double z = args.get("z").getAsDouble();
@@ -91,7 +91,7 @@ public final class AiActions {
 
     private boolean nearHuman(BlockPos target, double radius) {
         EntityPlayerMP p = bot.entity;
-        for (net.minecraft.entity.player.Entity other : p.world.playerEntities) {
+        for (net.minecraft.entity.Entity other : p.world.playerEntities) {
             if (other == p || !(other instanceof EntityPlayerMP)) continue;
             if (other.getDistanceSq(target) < radius * radius) return true;
         }
