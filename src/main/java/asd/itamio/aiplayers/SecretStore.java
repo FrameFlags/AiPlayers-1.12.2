@@ -35,7 +35,7 @@ public final class SecretStore {
                     .digest(passphrase.getBytes(StandardCharsets.UTF_8));
             byte[] iv = new byte[16];
             System.arraycopy(data, 0, iv, 0, 12);
-            byte[] cipherText = new byte[data.length - 12];
+            byte[] cipherText = new byte[data.length - 16];
             System.arraycopy(data, 12, cipherText, 0, cipherText.length);
             Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
