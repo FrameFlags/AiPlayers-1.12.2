@@ -42,7 +42,9 @@ public final class CommandAIBot extends CommandBase {
                 sender.sendMessage(new TextComponentString(getUsage(sender)));
             }
         } catch (Exception e) {
-            sender.sendMessage(new TextComponentString("[AiPlayers] Error: " + e.getMessage()));
+            e.printStackTrace();
+            sender.sendMessage(new TextComponentString("[AiPlayers] Error "
+                    + e.getClass().getName() + ": " + e.getMessage()));
         }
     }
 }
