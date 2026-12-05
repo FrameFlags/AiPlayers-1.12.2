@@ -42,7 +42,9 @@ public final class BotPlayer {
 
         BotPlayer bot = new BotPlayer(name);
         bot.entity = new EntityPlayerMP(server, world, profile, new PlayerInteractionManager(world));
-        bot.entity.setPositionAndUpdate(spawn.getX() + 0.5D, spawn.getY() + 1.0D, spawn.getZ() + 0.5D);
+        // Do not call setPositionAndUpdate here: it sends a packet through player.connection,
+        // which the vanilla join path has not assigned yet.
+        bot.entity.setLocationAndAngles(spawn.getX() + 0.5D, spawn.getY() + 1.0D, spawn.getZ() + 0.5D, 0.0F, 0.0F);
         bot.connection = new BotNetworkManager();
         bot.handler = new BotNetHandlerPlayServer(server, bot.connection, bot.entity);
 
