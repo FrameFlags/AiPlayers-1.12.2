@@ -526,6 +526,7 @@ public final class AiActions {
         if (findItemSlot(p, "log") < 0) { digNearest("log"); return; }
         if (findItemSlot(p, "log") >= 0 && findItemSlot(p, "planks") < 0) { craft("planks", 1); return; }
         if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "crafting_table") < 0) { craft("crafting_table", 1); return; }
+        if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "stick") < 0) { craft("stick", 1); return; }
         if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "wooden_pickaxe") < 0) { craft("wooden_pickaxe", 1); return; }
         if (findItemSlot(p, "wooden_pickaxe") >= 0 && findItemSlot(p, "cobblestone") < 0) { digNearest("stone"); return; }
         if (findItemSlot(p, "cobblestone") >= 0 && findItemSlot(p, "stone_pickaxe") < 0) { craft("stone_pickaxe", 1); return; }
