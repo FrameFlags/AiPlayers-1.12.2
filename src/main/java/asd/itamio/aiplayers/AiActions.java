@@ -542,9 +542,9 @@ public final class AiActions {
     private void digNearest(String blockNeedle) {
         EntityPlayerMP p = bot.entity;
         BlockPos origin = p.getPosition();
-        for (int dx = -8; dx <= 8; dx++) {
-            for (int dy = -3; dy <= 4; dy++) {
-                for (int dz = -8; dz <= 8; dz++) {
+        for (int dx = -16; dx <= 16; dx++) {
+            for (int dy = -12; dy <= 8; dy++) {
+                for (int dz = -16; dz <= 16; dz++) {
                     BlockPos pos = origin.add(dx, dy, dz);
                     String name = String.valueOf(p.world.getBlockState(pos).getBlock().getRegistryName());
                     if (!name.contains(blockNeedle)) continue;
