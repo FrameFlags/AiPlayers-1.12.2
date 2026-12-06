@@ -24,6 +24,7 @@ public final class BotPlayer {
     public float strafe;
     public boolean jump;
     public boolean sprint;
+    public String fightMode = "auto";
 
     private BotPlayer(String name) {
         this.name = name;

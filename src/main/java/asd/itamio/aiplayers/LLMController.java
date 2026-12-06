@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.monster.IMob;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -113,7 +115,7 @@ public final class LLMController {
                     actions.add(new Action(name, args));
                 } catch (Exception ignored) {
                 }
-                if (actions.size() >= 6) break;
+                if (actions.size() >= 8) break;
             }
         } catch (Exception e) {
             BotLog.log("Model decision failed, idling: "
@@ -181,6 +183,12 @@ public final class LLMController {
         a.add(fn("say", "Send a chat message to other players and bots", "{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"}},\"required\":[\"message\"]}"));
         a.add(fn("spawnBot", "Spawn a persistent helper bot with a task", "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"task\":{\"type\":\"string\"}},\"required\":[\"name\",\"task\"]}"));
         a.add(fn("tellBot", "Give a new instruction to a bot you spawned", "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"message\":{\"type\":\"string\"}},\"required\":[\"name\",\"message\"]}"));
+        a.add(fn("setFightMode", "Choose combat style: sword, fist or auto", "{\"type\":\"object\",\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"sword\",\"fist\",\"auto\"]}},\"required\":[\"mode\"]}"));
+        a.add(fn("tpTo", "Teleport to another player or bot by name", "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"));
+        a.add(fn("tpHere", "Bring another player or bot to your position", "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"));
+        a.add(fn("buildShelter", "Place a small shelter shell from your hotbar blocks", "{\"type\":\"object\",\"properties\":{}}"));
+        a.add(fn("collect", "Walk to the nearest dropped item", "{\"type\":\"object\",\"properties\":{}}"));
+        a.add(fn("defend", "Scan for and fight the nearest hostile mob", "{\"type\":\"object\",\"properties\":{}}"));
         return a;
     }
 
@@ -199,6 +207,9 @@ public final class LLMController {
         o.add("pos", pos);
         o.addProperty("health", p.getHealth());
         o.addProperty("hunger", p.getFoodStats().getFoodLevel());
+        o.addProperty("fightMode", bot.fightMode);
+        o.addProperty("task", "survive, cooperate, build a fortress, farm, defend, and grow rich through the shop");
+        o.add("team", BotManager.instance().teamJson());
         JsonArray inv = new JsonArray();
         for (int i = 0; i < 36; i++) {
             ItemStack s = p.inventory.getStackInSlot(i);
@@ -213,15 +224,19 @@ public final class LLMController {
 
         BlockPos origin = p.getPosition();
         JsonArray blocks = new JsonArray();
-        for (int dy = -1; dy <= 1 && blocks.size() < 120; dy++) {
-            for (int dx = -4; dx <= 4 && blocks.size() < 120; dx++) {
-                for (int dz = -4; dz <= 4 && blocks.size() < 120; dz++) {
+        for (int dy = -3; dy <= 3 && blocks.size() < 260; dy++) {
+            for (int dx = -8; dx <= 8 && blocks.size() < 260; dx++) {
+                for (int dz = -8; dz <= 8 && blocks.size() < 260; dz++) {
                     BlockPos bp = origin.add(dx, dy, dz);
                     JsonObject b = new JsonObject();
                     b.addProperty("x", bp.getX());
                     b.addProperty("y", bp.getY());
                     b.addProperty("z", bp.getZ());
-                    b.addProperty("block", p.world.getBlockState(bp).getBlock().getRegistryName().toString());
+                    net.minecraft.block.state.IBlockState state = p.world.getBlockState(bp);
+                    b.addProperty("block", String.valueOf(state.getBlock().getRegistryName()));
+                    b.addProperty("solid", state.getMaterial().isSolid());
+                    b.addProperty("liquid", state.getMaterial().isLiquid());
+                    b.addProperty("hardness", state.getBlockHardness(p.world, bp));
                     blocks.add(b);
                 }
             }
@@ -238,6 +253,9 @@ public final class LLMController {
             en.addProperty("x", e.posX);
             en.addProperty("y", e.posY);
             en.addProperty("z", e.posZ);
+            en.addProperty("dist", Math.round(e.getDistance(p) * 10.0D) / 10.0D);
+            en.addProperty("hostile", e instanceof IMob);
+            if (e instanceof EntityLivingBase) en.addProperty("health", ((EntityLivingBase) e).getHealth());
             entities.add(en);
             if (entities.size() >= 24) break;
         }

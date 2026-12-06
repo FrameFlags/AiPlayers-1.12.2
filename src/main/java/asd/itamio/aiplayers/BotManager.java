@@ -2,6 +2,7 @@ package asd.itamio.aiplayers;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
@@ -203,6 +204,48 @@ public final class BotManager {
         return bots.size();
     }
 
+    public synchronized JsonArray teamJson() {
+        JsonArray array = new JsonArray();
+        for (BotInstance instance : bots.values()) {
+            EntityPlayerMP p = instance.bot.entity;
+            if (p == null) continue;
+            JsonObject o = new JsonObject();
+            o.addProperty("name", instance.bot.name);
+            o.addProperty("x", (int) p.posX);
+            o.addProperty("y", (int) p.posY);
+            o.addProperty("z", (int) p.posZ);
+            o.addProperty("health", p.getHealth());
+            o.addProperty("dim", p.dimension);
+            o.addProperty("fightMode", instance.bot.fightMode);
+            if (instance.parent != null) o.addProperty("parent", instance.parent);
+            if (instance.task != null) o.addProperty("task", instance.task);
+            array.add(o);
+        }
+        return array;
+    }
+
+    public synchronized void teleportTo(EntityPlayerMP from, String targetName) {
+        MinecraftServer server = from.world.getMinecraftServer();
+        EntityPlayerMP target = server.getPlayerList().getPlayerByUsername(targetName);
+        if (target == null || target == from) return;
+        from.setPositionAndUpdate(target.posX, target.posY, target.posZ);
+        from.motionX = 0.0D;
+        from.motionY = 0.0D;
+        from.motionZ = 0.0D;
+        BotLog.log(from.getName() + " teleported to " + targetName);
+    }
+
+    public synchronized void bringTo(EntityPlayerMP to, String targetName) {
+        MinecraftServer server = to.world.getMinecraftServer();
+        EntityPlayerMP target = server.getPlayerList().getPlayerByUsername(targetName);
+        if (target == null || target == to) return;
+        target.setPositionAndUpdate(to.posX, to.posY, to.posZ);
+        target.motionX = 0.0D;
+        target.motionY = 0.0D;
+        target.motionZ = 0.0D;
+        BotLog.log(to.getName() + " brought " + targetName + " to its position");
+    }
+
     public synchronized void tellBot(String name, String message) {
         BotInstance instance = bots.get(name);
         if (instance != null) {
@@ -256,6 +299,7 @@ public final class BotManager {
         }
         instance.bot.rewire(server);
         instance.actions.applyMovement();
+        if (instance.ticks % 10 == 0) instance.actions.autoDefend();
 
         if (!instance.pending && instance.ticks % Math.max(20, config(server).ticksPerDecision) == 0) {
             instance.pending = true;
