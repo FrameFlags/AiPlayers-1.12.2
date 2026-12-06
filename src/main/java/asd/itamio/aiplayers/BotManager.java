@@ -18,6 +18,7 @@ public final class BotManager {
     private LLMController llm;
     private int ticks;
     private int deathCountdown = -1;
+    private int emptyDecisions;
     private AiConfig config;
 
     public static BotManager instance() {
@@ -33,6 +34,7 @@ public final class BotManager {
         actions = new AiActions(bot);
         llm = new LLMController(config);
         deathCountdown = -1;
+        emptyDecisions = 0;
         ticks = 0;
         // Authenticate through Serverlize's command dispatcher (no client chat packet needed).
         String password = System.getProperty("aiplayers.password", "aibotpass123");
@@ -125,6 +127,17 @@ public final class BotManager {
                 JsonObject observation = LLMController.observe(bot, ticks);
                 List<LLMController.Action> decided = llm.decide(observation);
                 actions.apply(decided);
+                if (decided.isEmpty()) {
+                    emptyDecisions++;
+                    if (emptyDecisions >= 3) {
+                        actions.fallbackWander();
+                        emptyDecisions = 0;
+                    }
+                } else {
+                    emptyDecisions = 0;
+                }
+                BotLog.log("tick pos=" + bot.entity.getPosition() + " health="
+                        + bot.entity.getHealth() + " actions=" + decided.size());
             }
         }
     }

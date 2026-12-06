@@ -27,8 +27,11 @@ public final class AiActions {
         for (LLMController.Action a : actions) {
             try {
                 execute(a);
+                BotLog.log("action " + a.name + " " + a.args + " -> pos "
+                        + bot.entity.getPosition());
             } catch (Exception e) {
-                System.out.println("[AiPlayers] Action " + a.name + " rejected: " + e.getClass().getSimpleName());
+                BotLog.log("action " + a.name + " rejected: " + e.getClass().getSimpleName()
+                        + ": " + e.getMessage());
             }
         }
     }
@@ -109,6 +112,31 @@ public final class AiActions {
         return lower.startsWith("register ") || lower.startsWith("login ") || lower.startsWith("sellhand")
                 || lower.startsWith("balance ") || lower.startsWith("bal ") || lower.startsWith("buy ")
                 || lower.startsWith("shop") || lower.startsWith("pay ");
+    }
+
+    /** Deterministic survival fallback when the model returns no usable tool calls. */
+    public void fallbackWander() {
+        EntityPlayerMP p = bot.entity;
+        bot.forward = 0.25F;
+        bot.strafe = 0.0F;
+        bot.jump = false;
+        p.rotationYaw += (float) ((Math.random() - 0.5D) * 30.0D);
+        BlockPos origin = p.getPosition();
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dy = -2; dy <= 3; dy++) {
+                for (int dz = -4; dz <= 4; dz++) {
+                    BlockPos pos = origin.add(dx, dy, dz);
+                    String name = String.valueOf(p.world.getBlockState(pos).getBlock().getRegistryName());
+                    if (name.endsWith("_log") || name.endsWith(":log")) {
+                        if (!nearHuman(pos, 16.0D)) {
+                            p.interactionManager.tryHarvestBlock(pos);
+                            BotLog.log("fallback dig " + pos + " " + name);
+                        }
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     /** Applies movement intent once per tick (1.12.2 already runs player physics server-side). */

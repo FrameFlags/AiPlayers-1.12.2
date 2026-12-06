@@ -72,7 +72,7 @@ public final class LLMController {
                     response = call(config.primaryEndpoint, primaryKey, request);
                 } catch (Exception e) {
                     primaryBroken = true;
-                    System.out.println("[AiPlayers] Primary model unavailable; switching to fallback: "
+                    BotLog.log("Primary model unavailable; switching to fallback: "
                             + e.getClass().getSimpleName() + ": " + e.getMessage());
                 }
             }
@@ -85,6 +85,10 @@ public final class LLMController {
             if (choices == null || choices.size() == 0) return actions;
             JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
             JsonArray calls = message == null ? null : message.getAsJsonArray("tool_calls");
+            String finish = choices.get(0).getAsJsonObject().has("finish_reason")
+                    ? String.valueOf(choices.get(0).getAsJsonObject().get("finish_reason")) : "?";
+            BotLog.log("model=" + request.get("model").getAsString() + " finish=" + finish
+                    + " tool_calls=" + (calls == null ? 0 : calls.size()));
             if (calls == null) return actions;
             JsonParser parser = new JsonParser();
             for (JsonElement e : calls) {
@@ -98,7 +102,7 @@ public final class LLMController {
                 if (actions.size() >= 6) break;
             }
         } catch (Exception e) {
-            System.out.println("[AiPlayers] Model decision failed, idling: "
+            BotLog.log("Model decision failed, idling: "
                     + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
         return actions;

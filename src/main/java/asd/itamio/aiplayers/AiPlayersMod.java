@@ -6,7 +6,7 @@ import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 
-@Mod(modid = "aiplayers", name = "AiPlayers", version = "1.0.9", acceptedMinecraftVersions = "[1.12.2]")
+@Mod(modid = "aiplayers", name = "AiPlayers", version = "1.0.10", acceptedMinecraftVersions = "[1.12.2]")
 public class AiPlayersMod {
     @Mod.Instance("aiplayers")
     public static AiPlayersMod instance;
@@ -18,8 +18,10 @@ public class AiPlayersMod {
 
     @Mod.EventHandler
     public void serverStart(FMLServerStartingEvent event) {
+        BotLog.init(net.minecraftforge.fml.common.FMLCommonHandler.instance()
+                .getMinecraftServerInstance().getDataDirectory());
         event.registerServerCommand(new CommandAIBot());
-        System.out.println("[AiPlayers] /aibot registered. Use /aibot spawn <name> to join an AI player.");
+        BotLog.log("/aibot registered. Use /aibot spawn <name> to join an AI player.");
     }
 
     @Mod.EventHandler
