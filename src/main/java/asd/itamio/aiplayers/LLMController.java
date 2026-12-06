@@ -30,7 +30,7 @@ public final class LLMController {
     private final AiConfig config;
     private final String primaryKey;
     private final String fallbackKey;
-    private boolean primaryBroken;
+    private long primaryCooldownUntil;
 
     public LLMController(AiConfig config) {
         this.config = config;
@@ -66,12 +66,12 @@ public final class LLMController {
 
         try {
             JsonObject response = null;
-            if (!primaryBroken && primaryKey != null) {
+            if (System.currentTimeMillis() >= primaryCooldownUntil && primaryKey != null) {
                 try {
                     request.addProperty("model", config.primaryModel);
                     response = call(config.primaryEndpoint, primaryKey, request);
                 } catch (Exception e) {
-                    primaryBroken = true;
+                    primaryCooldownUntil = System.currentTimeMillis() + 20000L;
                     BotLog.log("Primary model unavailable; switching to fallback: "
                             + e.getClass().getSimpleName() + ": " + e.getMessage());
                 }

@@ -147,5 +147,13 @@ public final class AiActions {
         p.moveVertical = 0.0F;
         p.setJumping(bot.jump);
         p.setSprinting(bot.sprint);
+        if (bot.forward != 0.0F) {
+            // Direct motion nudge: guarantees translation even when the fake player's
+            // input fields are not consumed by the vanilla movement path.
+            double radians = Math.toRadians(p.rotationYaw);
+            p.motionX += -Math.sin(radians) * 0.08D * bot.forward;
+            p.motionZ += Math.cos(radians) * 0.08D * bot.forward;
+            p.velocityChanged = true;
+        }
     }
 }

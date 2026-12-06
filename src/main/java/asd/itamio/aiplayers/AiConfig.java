@@ -17,7 +17,7 @@ public final class AiConfig {
     public String fallbackKeyField = "nim";
     public int ticksPerDecision = 40;
     public int maxTokens = 512;
-    public int timeoutMs = 15000;
+    public int timeoutMs = 90000;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
