@@ -36,6 +36,8 @@ public final class BotManager {
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
     private AiConfig config;
     private File rosterFile;
+    private boolean rosterPending;
+    private long serverTicks;
 
     public static final class BotRecord {
         public String name;
