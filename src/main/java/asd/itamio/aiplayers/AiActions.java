@@ -433,6 +433,7 @@ public final class AiActions {
                 break;
             }
             if (chosen == null) {
+                if (craftKnown(p, want)) return;
                 BotLog.log(p.getName() + " craft " + want + ": no matching recipe/ingredients");
                 return;
             }
@@ -597,6 +598,73 @@ public final class AiActions {
         }
         BotLog.log("Could not access the crafting recipe list");
         return java.util.Collections.emptyList();
+    }
+
+    /** Equivalent vanilla recipes used when the registry match fails (e.g. metadata quirks). */
+    private boolean craftKnown(EntityPlayerMP p, String want) {
+        String w = want.toLowerCase(java.util.Locale.ROOT);
+        if (w.contains("planks")) {
+            if (!consume(p, "log")) return false;
+            p.inventory.addItemStackToInventory(new ItemStack(net.minecraft.init.Blocks.PLANKS, 4, 0));
+            BotLog.log(p.getName() + " crafted planks x4 (known recipe)");
+            return true;
+        }
+        if (w.contains("stick")) {
+            if (!consume(p, "planks", 2)) return false;
+            p.inventory.addItemStackToInventory(new ItemStack(net.minecraft.init.Items.STICK, 4));
+            BotLog.log(p.getName() + " crafted sticks x4 (known recipe)");
+            return true;
+        }
+        if (w.contains("crafting_table")) {
+            if (!consume(p, "planks", 4)) return false;
+            p.inventory.addItemStackToInventory(new ItemStack(net.minecraft.init.Blocks.CRAFTING_TABLE));
+            BotLog.log(p.getName() + " crafted crafting table (known recipe)");
+            return true;
+        }
+        if (w.contains("wooden_pickaxe")) {
+            if (!consume(p, "planks", 3) || !consume(p, "stick", 2)) return false;
+            p.inventory.addItemStackToInventory(new ItemStack(net.minecraft.init.Items.WOODEN_PICKAXE));
+            BotLog.log(p.getName() + " crafted wooden pickaxe (known recipe)");
+            return true;
+        }
+        if (w.contains("furnace")) {
+            if (!consume(p, "cobblestone", 8)) return false;
+            p.inventory.addItemStackToInventory(new ItemStack(net.minecraft.init.Blocks.FURNACE));
+            BotLog.log(p.getName() + " crafted furnace (known recipe)");
+            return true;
+        }
+        if (w.contains("stone_pickaxe")) {
+            if (!consume(p, "cobblestone", 3) || !consume(p, "stick", 2)) return false;
+            p.inventory.addItemStackToInventory(new ItemStack(net.minecraft.init.Items.STONE_PICKAXE));
+            BotLog.log(p.getName() + " crafted stone pickaxe (known recipe)");
+            return true;
+        }
+        if (w.contains("stone_sword")) {
+            if (!consume(p, "cobblestone", 2) || !consume(p, "stick", 1)) return false;
+            p.inventory.addItemStackToInventory(new ItemStack(net.minecraft.init.Items.STONE_SWORD));
+            BotLog.log(p.getName() + " crafted stone sword (known recipe)");
+            return true;
+        }
+        return false;
+    }
+
+    private boolean consume(EntityPlayerMP p, String needle) {
+        return consume(p, needle, 1);
+    }
+
+    private boolean consume(EntityPlayerMP p, String needle, int count) {
+        int remaining = count;
+        for (int i = 0; i < 36 && remaining > 0; i++) {
+            ItemStack stack = p.inventory.getStackInSlot(i);
+            if (stack == null || stack.isEmpty()) continue;
+            String reg = String.valueOf(stack.getItem().getRegistryName()).toLowerCase(java.util.Locale.ROOT);
+            String disp = stack.getDisplayName().toLowerCase(java.util.Locale.ROOT).replace(' ', '_');
+            if (!reg.contains(needle) && !disp.contains(needle)) continue;
+            int take = Math.min(remaining, stack.getCount());
+            p.inventory.decrStackSize(i, take);
+            remaining -= take;
+        }
+        return remaining == 0;
     }
 
 }
