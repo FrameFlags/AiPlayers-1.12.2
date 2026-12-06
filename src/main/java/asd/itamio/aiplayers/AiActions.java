@@ -522,6 +522,7 @@ public final class AiActions {
             moveTo(e.posX, e.posZ);
             return;
         }
+        if (findItemSlot(p, "log") < 0) { digNearest("log"); return; }
         if (findItemSlot(p, "log") >= 0 && findItemSlot(p, "planks") < 0) { craft("planks", 1); return; }
         if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "crafting_table") < 0) { craft("crafting_table", 1); return; }
         if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "wooden_pickaxe") < 0) { craft("wooden_pickaxe", 1); return; }
