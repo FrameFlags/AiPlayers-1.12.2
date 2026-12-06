@@ -49,6 +49,35 @@ public final class CommandAIBot extends CommandBase {
                 }
             } else if ("status".equals(sub)) {
                 sender.sendMessage(new TextComponentString("[AiPlayers] " + BotManager.instance().status()));
+            } else if ("tail".equals(sub)) {
+                String pattern = args.length >= 2 ? args[1] : "";
+                int n = args.length >= 3 ? Integer.parseInt(args[2]) : 30;
+                java.util.List<String> lines = java.nio.file.Files.readAllLines(
+                        new java.io.File(server.getDataDirectory(), "logs/latest.log").toPath());
+                java.util.List<String> hits = new java.util.ArrayList<String>();
+                for (String line : lines) {
+                    if (pattern.isEmpty() || line.toLowerCase(java.util.Locale.ROOT)
+                            .contains(pattern.toLowerCase(java.util.Locale.ROOT))) hits.add(line);
+                }
+                for (int i = Math.max(0, hits.size() - n); i < hits.size(); i++) {
+                    sender.sendMessage(new TextComponentString("[log] " + hits.get(i)));
+                }
+            } else if ("inv".equals(sub) && args.length >= 2) {
+                net.minecraft.entity.player.EntityPlayerMP target =
+                        server.getPlayerList().getPlayerByUsername(args[1]);
+                if (target == null) {
+                    sender.sendMessage(new TextComponentString("No such player " + args[1]));
+                    return;
+                }
+                StringBuilder inv = new StringBuilder();
+                for (int i = 0; i < 36; i++) {
+                    net.minecraft.item.ItemStack stack = target.inventory.getStackInSlot(i);
+                    if (stack != null && !stack.isEmpty()) {
+                        inv.append(i).append('=').append(stack.getDisplayName())
+                                .append('x').append(stack.getCount()).append(' ');
+                    }
+                }
+                sender.sendMessage(new TextComponentString("[AiPlayers] inv " + args[1] + ": " + inv));
             } else if ("kill".equals(sub)) {
                 BotManager.instance().killActive();
                 sender.sendMessage(new TextComponentString("Killed the active AI player; it will respawn."));
