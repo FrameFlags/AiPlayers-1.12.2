@@ -72,7 +72,8 @@ public final class LLMController {
                     response = call(config.primaryEndpoint, primaryKey, request);
                 } catch (Exception e) {
                     primaryBroken = true;
-                    System.out.println("[AiPlayers] Primary model unavailable; switching to fallback: " + e.getClass().getSimpleName());
+                    System.out.println("[AiPlayers] Primary model unavailable; switching to fallback: "
+                            + e.getClass().getSimpleName() + ": " + e.getMessage());
                 }
             }
             if (response == null && fallbackKey != null) {
@@ -97,7 +98,8 @@ public final class LLMController {
                 if (actions.size() >= 6) break;
             }
         } catch (Exception e) {
-            System.out.println("[AiPlayers] Model decision failed, idling: " + e.getClass().getSimpleName());
+            System.out.println("[AiPlayers] Model decision failed, idling: "
+                    + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
         return actions;
     }
@@ -115,7 +117,20 @@ public final class LLMController {
         }
         int code = conn.getResponseCode();
         if (code < 200 || code >= 300) {
-            throw new IllegalStateException("HTTP " + code);
+            String detail = "";
+            try (java.io.InputStream err = conn.getErrorStream()) {
+                if (err != null) {
+                    StringBuilder sb = new StringBuilder();
+                    java.io.BufferedReader br = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(err, StandardCharsets.UTF_8));
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    detail = sb.toString();
+                    if (detail.length() > 220) detail = detail.substring(0, 220);
+                }
+            } catch (Exception ignored) {
+            }
+            throw new IllegalStateException("HTTP " + code + " " + detail);
         }
         StringBuilder sb = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
