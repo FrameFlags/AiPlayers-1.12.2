@@ -14,6 +14,8 @@ import java.util.List;
 /** Whitelisted action execution. Every model suggestion is validated here. */
 public final class AiActions {
     private final BotPlayer bot;
+    private Double targetX;
+    private Double targetZ;
 
     public AiActions(BotPlayer bot) {
         this.bot = bot;
@@ -46,7 +48,9 @@ public final class AiActions {
             double dx = x - p.posX;
             double dz = z - p.posZ;
             double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < 1.5D) return;
+            if (dist < 1.5D) { targetX = null; targetZ = null; return; }
+            targetX = x;
+            targetZ = z;
             p.rotationYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
             p.rotationPitch = 0.0F;
             if (p.getEntityId() > 0) p.setRotationYawHead(p.rotationYaw);
@@ -147,13 +151,18 @@ public final class AiActions {
         p.moveVertical = 0.0F;
         p.setJumping(bot.jump);
         p.setSprinting(bot.sprint);
-        if (bot.forward != 0.0F) {
-            // Direct motion nudge: guarantees translation even when the fake player's
-            // input fields are not consumed by the vanilla movement path.
-            double radians = Math.toRadians(p.rotationYaw);
-            p.motionX += -Math.sin(radians) * 0.08D * bot.forward;
-            p.motionZ += Math.cos(radians) * 0.08D * bot.forward;
-            p.velocityChanged = true;
+        // Collision-aware direct step: the fake player's input fields are not reliably
+        // consumed by the vanilla movement path, so apply a small real move each tick.
+        double destX = targetX != null ? targetX : p.posX - Math.sin(Math.toRadians(p.rotationYaw)) * 4.0D;
+        double destZ = targetZ != null ? targetZ : p.posZ + Math.cos(Math.toRadians(p.rotationYaw)) * 4.0D;
+        if (bot.forward != 0.0F || targetX != null) {
+            double dx = destX - p.posX;
+            double dz = destZ - p.posZ;
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist > 0.35D) {
+                double step = Math.min(0.25D, dist);
+                p.move(net.minecraft.entity.MoverType.PLAYER, dx / dist * step, 0.0D, dz / dist * step);
+            }
         }
     }
 }
