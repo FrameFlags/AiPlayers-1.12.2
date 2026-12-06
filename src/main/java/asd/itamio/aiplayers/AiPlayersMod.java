@@ -6,7 +6,7 @@ import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 
-@Mod(modid = "aiplayers", name = "AiPlayers", version = "1.0.24", serverSideOnly = true, acceptedMinecraftVersions = "[1.12.2]")
+@Mod(modid = "aiplayers", name = "AiPlayers", version = "1.0.25", serverSideOnly = true, acceptedMinecraftVersions = "[1.12.2]")
 public class AiPlayersMod {
     @Mod.Instance("aiplayers")
     public static AiPlayersMod instance;

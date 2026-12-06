@@ -35,6 +35,7 @@ public final class LLMController {
     private final String botName;
     private final String parent;
     private String task;
+    private String memory = "";
     private long primaryCooldownUntil;
 
     public LLMController(AiConfig config, String botName, String parent, String task) {
@@ -48,6 +49,10 @@ public final class LLMController {
 
     public void setTask(String task) {
         this.task = task;
+    }
+
+    public void setMemory(String memory) {
+        this.memory = memory == null ? "" : memory;
     }
 
     public boolean hasKey() {
@@ -67,7 +72,8 @@ public final class LLMController {
                 + "4) mine cobblestone; 5) craft stone pickaxe, stone sword and a furnace; 6) hunt animals for food; "
                 + "7) cook food in the furnace using planks or coal as fuel; 8) build a shelter before night; "
                 + "9) defend with sword/fist modes when mobs attack; 10) sell loot with /sellhand and buy upgrades with /buy. "
-                + "Use tools only. Never break blocks within 16 blocks of a human player. Never use /op, /give, or teleport other players.";
+                + (memory.isEmpty() ? "" : " Your memory notes: " + memory)
+                + " Use tools only. Never break blocks within 16 blocks of a human player. Never use /op, /give, or teleport other players.";
         JsonObject request = new JsonObject();
         request.addProperty("model", config.primaryModel);
         JsonArray messages = new JsonArray();
@@ -271,4 +277,45 @@ public final class LLMController {
         o.add("chat", ChatHistory.json());
         return o;
     }
+    /** One-shot documentation call used by BotMemory (no tools). */
+    public String summarize(String system, String user) {
+        if (!hasKey()) return "";
+        JsonObject request = new JsonObject();
+        JsonArray messages = new JsonArray();
+        JsonObject sys = new JsonObject();
+        sys.addProperty("role", "system");
+        sys.addProperty("content", system);
+        JsonObject usr = new JsonObject();
+        usr.addProperty("role", "user");
+        usr.addProperty("content", user);
+        messages.add(sys);
+        messages.add(usr);
+        request.add("messages", messages);
+        request.addProperty("max_tokens", 300);
+        request.addProperty("temperature", 0.1);
+        try {
+            JsonObject response = null;
+            if (primaryKey != null) {
+                try {
+                    request.addProperty("model", config.primaryModel);
+                    response = call(config.primaryEndpoint, primaryKey, request);
+                } catch (Exception e) {
+                    BotLog.log("Documentor primary failed: " + e.getClass().getSimpleName());
+                }
+            }
+            if (response == null && fallbackKey != null) {
+                request.addProperty("model", config.fallbackModel);
+                response = call(config.fallbackEndpoint, fallbackKey, request);
+            }
+            if (response == null) return "";
+            JsonArray choices = response.getAsJsonArray("choices");
+            if (choices == null || choices.size() == 0) return "";
+            JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+            return message == null || !message.has("content") ? "" : message.get("content").getAsString();
+        } catch (Exception e) {
+            BotLog.log("Documentor failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            return "";
+        }
+    }
+
 }

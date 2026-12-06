@@ -49,6 +49,8 @@ public final class BotManager {
         final BotPlayer bot;
         final AiActions actions;
         final LLMController llm;
+        final BotMemory memory;
+        volatile boolean documenting;
         final Queue<LLMController.Action> decided = new ConcurrentLinkedQueue<LLMController.Action>();
         final String parent;
         String task;
@@ -56,12 +58,13 @@ public final class BotManager {
         long ticks;
         int emptyDecisions;
 
-        BotInstance(BotPlayer bot, LLMController llm, String parent, String task) {
+        BotInstance(BotPlayer bot, LLMController llm, String parent, String task, java.io.File dataDirectory) {
             this.bot = bot;
             this.actions = new AiActions(bot);
             this.llm = llm;
             this.parent = parent;
             this.task = task;
+            this.memory = new BotMemory(bot.name, dataDirectory);
         }
     }
 
@@ -132,7 +135,7 @@ public final class BotManager {
         }
         AiConfig cfg = config(server);
         BotPlayer bot = BotPlayer.spawn(server, name);
-        BotInstance instance = new BotInstance(bot, new LLMController(cfg, name, parent, task), parent, task);
+        BotInstance instance = new BotInstance(bot, new LLMController(cfg, name, parent, task), parent, task, server.getDataDirectory());
         bots.put(name, instance);
         if (save) saveRoster(server);
         authenticate(server, instance);
@@ -322,7 +325,27 @@ public final class BotManager {
         instance.actions.applyMovement();
         if (instance.ticks % 10 == 0) instance.actions.autoDefend();
 
+        if (instance.ticks % 6000 == 0 && instance.memory.hasJournal() && !instance.documenting) {
+            instance.documenting = true;
+            pool.submit(() -> {
+                try {
+                    instance.memory.document(instance.llm);
+                } finally {
+                    instance.documenting = false;
+                }
+            });
+        } else if (instance.memory.shouldDocument() && !instance.documenting) {
+            instance.documenting = true;
+            pool.submit(() -> {
+                try {
+                    instance.memory.document(instance.llm);
+                } finally {
+                    instance.documenting = false;
+                }
+            });
+        }
         if (!instance.pending && instance.ticks % Math.max(20, config(server).ticksPerDecision) == 0) {
+            instance.llm.setMemory(instance.memory.promptText());
             instance.pending = true;
             final JsonObject observation = LLMController.observe(instance.bot, instance.ticks);
             pool.submit(() -> {
@@ -345,12 +368,16 @@ public final class BotManager {
         if (!actions.isEmpty()) {
             instance.emptyDecisions = 0;
             instance.actions.apply(actions);
+            instance.memory.record(instance.ticks, actions.toString(),
+                    instance.bot.entity.getPosition(), instance.bot.entity.getHealth());
             BotLog.log("tick " + instance.bot.name + " actions=" + actions.size()
                     + " pos=" + instance.bot.entity.getPosition());
         } else {
             instance.emptyDecisions++;
             if (instance.emptyDecisions >= 3) {
                 instance.actions.survivalStep();
+                instance.memory.record(instance.ticks, "survivalStep",
+                        instance.bot.entity.getPosition(), instance.bot.entity.getHealth());
                 instance.emptyDecisions = 0;
             }
         }
