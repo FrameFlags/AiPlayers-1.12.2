@@ -358,7 +358,7 @@ public final class AiActions {
         for (int i = 0; i < 9; i++) {
             ItemStack stack = p.inventory.getStackInSlot(i);
             if (stack == null || stack.isEmpty()) continue;
-            float speed = stack.getStrVsBlock(state);
+            float speed = toolSpeed(stack, state);
             if (speed > bestSpeed) { bestSpeed = speed; best = i; }
         }
         if (best >= 0) p.inventory.currentItem = best;
@@ -409,7 +409,7 @@ public final class AiActions {
             IRecipe chosen = null;
             java.util.Map<Integer, Integer> planned = null;
             InventoryCrafting grid = null;
-            for (IRecipe recipe : CraftingManager.getInstance().getRecipeList()) {
+            for (IRecipe recipe : recipes()) {
                 ItemStack out = recipe.getRecipeOutput();
                 if (!outputMatches(out, want)) continue;
                 ContainerWorkbench container = new ContainerWorkbench(p.inventory, p.world, p.getPosition());
@@ -547,6 +547,40 @@ public final class AiActions {
             }
         }
         fallbackWander();
+    }
+
+    private static float toolSpeed(ItemStack stack, net.minecraft.block.state.IBlockState state) {
+        for (String name : new String[] { "getDestroySpeed", "getStrVsBlock", "func_150218_a" }) {
+            try {
+                java.lang.reflect.Method m = ItemStack.class.getMethod(name, net.minecraft.block.state.IBlockState.class);
+                return ((Number) m.invoke(stack, state)).floatValue();
+            } catch (Exception ignored) {
+            }
+        }
+        return 1.0F;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.List<IRecipe> recipes() {
+        for (String name : new String[] { "getRecipes", "func_77594_a" }) {
+            try {
+                java.lang.reflect.Method m = CraftingManager.class.getMethod(name);
+                Object value = m.invoke(null);
+                if (value instanceof java.util.List) return (java.util.List<IRecipe>) value;
+            } catch (Exception ignored) {
+            }
+        }
+        for (String name : new String[] { "RECIPES", "recipes", "instance" }) {
+            try {
+                java.lang.reflect.Field f = CraftingManager.class.getDeclaredField(name);
+                f.setAccessible(true);
+                Object value = f.get(null);
+                if (value instanceof java.util.List) return (java.util.List<IRecipe>) value;
+            } catch (Exception ignored) {
+            }
+        }
+        BotLog.log("Could not access the crafting recipe list");
+        return java.util.Collections.emptyList();
     }
 
 }
