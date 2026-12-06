@@ -55,6 +55,17 @@ public final class BotPlayer {
         return bot;
     }
 
+    /** changeDimension/respawn can replace the EntityPlayerMP instance; follow the live one. */
+    public void rewire(MinecraftServer server) {
+        EntityPlayerMP live = server.getPlayerList().getPlayerByUsername(name);
+        if (live != null && live != entity) {
+            entity = live;
+            if (live.connection instanceof BotNetHandlerPlayServer) {
+                handler = (BotNetHandlerPlayServer) live.connection;
+            }
+        }
+    }
+
     public boolean isOnline() {
         return entity != null && !entity.isDead;
     }

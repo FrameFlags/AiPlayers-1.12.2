@@ -32,11 +32,21 @@ public final class CommandAIBot extends CommandBase {
         String sub = args[0].toLowerCase(java.util.Locale.ROOT);
         try {
             if ("spawn".equals(sub) && args.length >= 2) {
-                BotManager.instance().spawn(server, args[1]);
-                sender.sendMessage(new TextComponentString("Spawned AI player " + args[1]));
+                String parent = args.length >= 3 ? args[2] : null;
+                StringBuilder task = new StringBuilder();
+                for (int i = 3; i < args.length; i++) task.append(args[i]).append(' ');
+                BotManager.instance().spawn(server, args[1], parent,
+                        task.length() == 0 ? null : task.toString().trim(), true);
+                sender.sendMessage(new TextComponentString("Spawned AI player " + args[1]
+                        + (parent == null ? "" : " under " + parent)));
             } else if ("stop".equals(sub)) {
-                BotManager.instance().stop(server);
-                sender.sendMessage(new TextComponentString("AI player stopped"));
+                if (args.length >= 2) {
+                    BotManager.instance().stop(server, args[1]);
+                    sender.sendMessage(new TextComponentString("Stopped AI player " + args[1]));
+                } else {
+                    BotManager.instance().stopAll(server);
+                    sender.sendMessage(new TextComponentString("Stopped all AI players"));
+                }
             } else if ("status".equals(sub)) {
                 sender.sendMessage(new TextComponentString("[AiPlayers] " + BotManager.instance().status()));
             } else if ("kill".equals(sub)) {

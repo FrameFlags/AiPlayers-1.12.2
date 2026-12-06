@@ -30,12 +30,22 @@ public final class LLMController {
     private final AiConfig config;
     private final String primaryKey;
     private final String fallbackKey;
+    private final String botName;
+    private final String parent;
+    private String task;
     private long primaryCooldownUntil;
 
-    public LLMController(AiConfig config) {
+    public LLMController(AiConfig config, String botName, String parent, String task) {
         this.config = config;
+        this.botName = botName;
+        this.parent = parent;
+        this.task = task;
         this.primaryKey = SecretStore.get(config.primaryKeyField);
         this.fallbackKey = SecretStore.get(config.fallbackKeyField);
+    }
+
+    public void setTask(String task) {
+        this.task = task;
     }
 
     public boolean hasKey() {
@@ -45,8 +55,12 @@ public final class LLMController {
     public List<Action> decide(JsonObject observation) {
         List<Action> actions = new ArrayList<Action>();
         if (!hasKey()) return actions;
-        String system = "You control one Minecraft player in a survival world. Goal: survive, gather wood and food, "
-                + "build a small base, farm, defend against mobs, and trade using /sellhand and /buy. "
+        String system = "You are " + botName + ", an AI player in a shared Minecraft survival world"
+                + (parent == null ? "" : " spawned by " + parent)
+                + ". " + (task == null ? "" : "Your assigned task: " + task + ". ")
+                + "Goal: survive, cooperate with the other AI players, gather wood and food, build a shared fortress, "
+                + "farm, defend against mobs, and become rich by trading with /sellhand, /buy and the /shop economy. "
+                + "Talk to the other bots with the say tool, coordinate with tellBot, and spawn helpers with spawnBot when needed. "
                 + "Use tools only. Never break blocks within 16 blocks of a human player. Never use /op, /give, or teleport other players.";
         JsonObject request = new JsonObject();
         request.addProperty("model", config.primaryModel);
@@ -164,6 +178,9 @@ public final class LLMController {
         a.add(fn("useItem", "Use the item in an inventory slot", "{\"type\":\"object\",\"properties\":{\"slot\":{\"type\":\"integer\"}},\"required\":[\"slot\"]}"));
         a.add(fn("chat", "Run a server command as this player", "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}"));
         a.add(fn("wait", "Idle for a number of ticks", "{\"type\":\"object\",\"properties\":{\"ticks\":{\"type\":\"integer\"}},\"required\":[\"ticks\"]}"));
+        a.add(fn("say", "Send a chat message to other players and bots", "{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"}},\"required\":[\"message\"]}"));
+        a.add(fn("spawnBot", "Spawn a persistent helper bot with a task", "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"task\":{\"type\":\"string\"}},\"required\":[\"name\",\"task\"]}"));
+        a.add(fn("tellBot", "Give a new instruction to a bot you spawned", "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"message\":{\"type\":\"string\"}},\"required\":[\"name\",\"message\"]}"));
         return a;
     }
 
@@ -225,6 +242,7 @@ public final class LLMController {
             if (entities.size() >= 24) break;
         }
         o.add("entities", entities);
+        o.add("chat", ChatHistory.json());
         return o;
     }
 }

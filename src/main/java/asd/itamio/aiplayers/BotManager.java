@@ -1,101 +1,227 @@
 package asd.itamio.aiplayers;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.DamageSource;
 import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** Owns the single active AI bot, its decision loop, and respawn handling. */
+/** Owns all in-server AI players, their async decision loops, roster, and permanent death. */
 public final class BotManager {
     private static final BotManager INSTANCE = new BotManager();
 
-    private BotPlayer bot;
-    private AiActions actions;
-    private LLMController llm;
-    private int ticks;
-    private int deathCountdown = -1;
-    private int emptyDecisions;
+    private final Map<String, BotInstance> bots = new LinkedHashMap<String, BotInstance>();
+    private final ExecutorService pool = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "AiPlayers-LLM");
+        t.setDaemon(true);
+        return t;
+    });
+    private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
     private AiConfig config;
+    private File rosterFile;
+
+    public static final class BotRecord {
+        public String name;
+        public String parent;
+        public String task;
+    }
+
+    private final class BotInstance {
+        final BotPlayer bot;
+        final AiActions actions;
+        final LLMController llm;
+        final Queue<LLMController.Action> decided = new ConcurrentLinkedQueue<LLMController.Action>();
+        final String parent;
+        String task;
+        volatile boolean pending;
+        long ticks;
+        int emptyDecisions;
+
+        BotInstance(BotPlayer bot, LLMController llm, String parent, String task) {
+            this.bot = bot;
+            this.actions = new AiActions(bot);
+            this.llm = llm;
+            this.parent = parent;
+            this.task = task;
+        }
+    }
 
     public static BotManager instance() {
         return INSTANCE;
     }
 
-    public synchronized void spawn(MinecraftServer server, String name) throws Exception {
-        if (bot != null && bot.isOnline()) {
-            stop(server);
-        }
+    public synchronized AiConfig config(MinecraftServer server) {
         if (config == null) config = AiConfig.load(server.getDataDirectory());
-        bot = BotPlayer.spawn(server, name);
-        actions = new AiActions(bot);
-        llm = new LLMController(config);
-        deathCountdown = -1;
-        emptyDecisions = 0;
-        ticks = 0;
-        // Authenticate through Serverlize's command dispatcher (no client chat packet needed).
-        String password = System.getProperty("aiplayers.password", "aibotpass123");
-        if (server.getPlayerList().getPlayerByUsername(bot.name) != null) {
-            try {
-                server.getCommandManager().executeCommand(bot.entity, "register " + password + " " + password);
-            } catch (Exception e) {
-                System.out.println("[AiPlayers] register command failed: " + e.getClass().getSimpleName());
-            }
-        }
-        // The guard puts new players in spectator/SPECTATOR mode, which can silently deny
-        // commands. Complete authentication via Serverlize's public hooks as a fallback.
-        try {
-            Class<?> events = Class.forName("asd.itamio.serverlize.ServerlizeEvents");
-            events.getMethod("markAuthed", EntityPlayerMP.class).invoke(null, bot.entity);
-            events.getMethod("toMain", EntityPlayerMP.class).invoke(null, bot.entity);
-            System.out.println("[AiPlayers] Authentication completed via Serverlize hooks");
-        } catch (Exception e) {
-            System.out.println("[AiPlayers] Serverlize auth fallback unavailable: " + e.getClass().getSimpleName());
-        }
-        System.out.println("[AiPlayers] AI controller active for " + name
-                + (llm.hasKey() ? "" : " (no decrypted API key — idle mode: " + SecretStore.lastError() + ")"));
+        return config;
     }
 
-    public synchronized void stop(MinecraftServer server) {
-        if (bot == null) return;
-        EntityPlayerMP entity = bot.entity;
+    private synchronized File roster(MinecraftServer server) {
+        if (rosterFile == null) rosterFile = new File(server.getDataDirectory(), "aiplayers_bots.json");
+        return rosterFile;
+    }
+
+    public synchronized void loadRoster(MinecraftServer server) {
+        bots.clear();
+        File file = roster(server);
+        if (!file.isFile()) return;
+        try (FileReader reader = new FileReader(file)) {
+            BotRecord[] records = gson.fromJson(reader, BotRecord[].class);
+            if (records == null) return;
+            for (BotRecord record : records) {
+                if (record == null || record.name == null) continue;
+                try {
+                    spawn(server, record.name, record.parent, record.task, false);
+                } catch (Exception e) {
+                    BotLog.log("Could not restore bot " + record.name + ": " + e.getMessage());
+                }
+            }
+        } catch (Exception e) {
+            BotLog.log("Could not read bot roster: " + e.getMessage());
+        }
+    }
+
+    private synchronized void saveRoster(MinecraftServer server) {
+        List<BotRecord> records = new ArrayList<BotRecord>();
+        for (BotInstance instance : bots.values()) {
+            BotRecord record = new BotRecord();
+            record.name = instance.bot.name;
+            record.parent = instance.parent;
+            record.task = instance.task;
+            records.add(record);
+        }
+        try (FileWriter writer = new FileWriter(roster(server))) {
+            gson.toJson(records, writer);
+        } catch (Exception e) {
+            BotLog.log("Could not save bot roster: " + e.getMessage());
+        }
+    }
+
+    public synchronized BotPlayer spawn(MinecraftServer server, String name) throws Exception {
+        return spawn(server, name, null, null, true);
+    }
+
+    public synchronized BotPlayer spawn(MinecraftServer server, String name, String parent, String task, boolean save) throws Exception {
+        if (bots.containsKey(name)) {
+            BotInstance existing = bots.get(name);
+            if (existing.bot.isOnline()) return existing.bot;
+            bots.remove(name);
+        }
+        AiConfig cfg = config(server);
+        BotPlayer bot = BotPlayer.spawn(server, name);
+        BotInstance instance = new BotInstance(bot, new LLMController(cfg, name, parent, task), parent, task);
+        bots.put(name, instance);
+        if (save) saveRoster(server);
+        authenticate(server, instance);
+        BotLog.log("AI controller active for " + name + (instance.llm.hasKey() ? "" : " (idle: no key)"));
+        return bot;
+    }
+
+    private void authenticate(MinecraftServer server, BotInstance instance) {
+        String password = System.getProperty("aiplayers.password", "aibotpass123");
+        try {
+            server.getCommandManager().executeCommand(instance.bot.entity,
+                    "register " + password + " " + password);
+        } catch (Exception e) {
+            BotLog.log("register command failed: " + e.getClass().getSimpleName());
+        }
+        instance.bot.rewire(server);
+        if (instance.bot.entity.dimension != 0) {
+            try {
+                server.getCommandManager().executeCommand(instance.bot.entity, "login " + password);
+            } catch (Exception e) {
+                BotLog.log("login command failed: " + e.getClass().getSimpleName());
+            }
+            instance.bot.rewire(server);
+        }
+        if (instance.bot.entity.dimension != 0) {
+            try {
+                Class<?> events = Class.forName("asd.itamio.serverlize.ServerlizeEvents");
+                events.getMethod("markAuthed", EntityPlayerMP.class).invoke(null, instance.bot.entity);
+                events.getMethod("toMain", EntityPlayerMP.class).invoke(null, instance.bot.entity);
+                instance.bot.rewire(server);
+                BotLog.log("Authentication completed via Serverlize hooks for " + instance.bot.name);
+            } catch (Exception e) {
+                BotLog.log("Serverlize auth fallback unavailable: " + e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    public synchronized void stop(MinecraftServer server, String name) {
+        BotInstance instance = bots.remove(name);
+        if (instance == null) return;
+        EntityPlayerMP entity = instance.bot.entity;
         if (entity != null) {
             try {
                 server.getPlayerList().playerLoggedOut(entity);
-            } catch (Exception e) {
-                System.out.println("[AiPlayers] Logout cleanup: " + e.getClass().getSimpleName());
+            } catch (Exception ignored) {
             }
             try {
                 entity.world.removeEntity(entity);
             } catch (Exception ignored) {
             }
         }
-        System.out.println("[AiPlayers] Stopped " + bot.name);
-        bot = null;
-        actions = null;
-        llm = null;
-        deathCountdown = -1;
+        saveRoster(server);
+        BotLog.log("Stopped " + name);
     }
 
-    public synchronized BotPlayer activeBot() {
-        return bot;
-    }
-
-    public synchronized void killActive() {
-        if (bot != null && bot.entity != null) {
-            bot.entity.onDeath(net.minecraft.util.DamageSource.GENERIC);
-        }
+    public synchronized void stopAll(MinecraftServer server) {
+        for (String name : new ArrayList<String>(bots.keySet())) stop(server, name);
     }
 
     public synchronized String status() {
-        if (bot == null) return "no AI bot active";
-        EntityPlayerMP p = bot.entity;
-        return bot.name + " pos=(" + p.posX + "," + p.posY + "," + p.posZ + ") dim=" + p.dimension
-                + " health=" + p.getHealth() + " key=" + (llm != null && llm.hasKey())
-                + " keyError=" + SecretStore.lastError();
+        if (bots.isEmpty()) return "no AI bots active";
+        StringBuilder sb = new StringBuilder();
+        for (BotInstance instance : bots.values()) {
+            EntityPlayerMP p = instance.bot.entity;
+            sb.append(instance.bot.name).append(" pos=(").append((int) p.posX).append(',')
+                    .append((int) p.posY).append(',').append((int) p.posZ).append(") dim=")
+                    .append(p.dimension).append(" health=").append(p.getHealth())
+                    .append(" key=").append(instance.llm.hasKey())
+                    .append(instance.parent == null ? "" : " parent=" + instance.parent)
+                    .append("; ");
+        }
+        return sb.toString();
+    }
+
+    public synchronized int botCount() {
+        return bots.size();
+    }
+
+    public synchronized void tellBot(String name, String message) {
+        BotInstance instance = bots.get(name);
+        if (instance != null) {
+            instance.task = (instance.task == null ? "" : instance.task + "\n") + message;
+            instance.llm.setTask(instance.task);
+            BotLog.log("Instructed " + name + ": " + message);
+        }
+    }
+
+    public synchronized BotPlayer activeBot() {
+        BotInstance first = bots.values().stream().findFirst().orElse(null);
+        return first == null ? null : first.bot;
+    }
+
+    public synchronized void killActive() {
+        BotInstance first = bots.values().stream().findFirst().orElse(null);
+        if (first != null && first.bot.entity != null) {
+            first.bot.entity.onDeath(DamageSource.GENERIC);
+        }
     }
 
     @SubscribeEvent
@@ -103,41 +229,64 @@ public final class BotManager {
         if (event.phase != TickEvent.Phase.START) return;
         MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
         if (server == null) return;
-        ticks++;
+        List<BotInstance> snapshot;
         synchronized (this) {
-            if (bot == null) return;
-            if (!bot.isOnline() || bot.entity.isDead) {
-                if (deathCountdown < 0) {
-                    deathCountdown = 20;
-                    System.out.println("[AiPlayers] " + bot.name + " died; respawning shortly");
-                }
-                if (deathCountdown-- <= 0) {
-                    String name = bot.name;
-                    stop(server);
-                    try {
-                        spawn(server, name);
-                    } catch (Exception e) {
-                        System.out.println("[AiPlayers] Respawn failed: " + e.getMessage());
-                    }
-                }
-                return;
+            snapshot = new ArrayList<BotInstance>(bots.values());
+        }
+        for (BotInstance instance : snapshot) {
+            try {
+                tick(server, instance);
+            } catch (Throwable t) {
+                BotLog.log("Tick error for " + instance.bot.name + ": " + t.getClass().getSimpleName());
             }
-            actions.applyMovement();
-            if (llm != null && ticks % Math.max(20, config.ticksPerDecision) == 0) {
-                JsonObject observation = LLMController.observe(bot, ticks);
-                List<LLMController.Action> decided = llm.decide(observation);
-                actions.apply(decided);
-                if (decided.isEmpty()) {
-                    emptyDecisions++;
-                    if (emptyDecisions >= 3) {
-                        actions.fallbackWander();
-                        emptyDecisions = 0;
-                    }
-                } else {
-                    emptyDecisions = 0;
+        }
+    }
+
+    private void tick(MinecraftServer server, BotInstance instance) {
+        instance.ticks++;
+        if (!instance.bot.isOnline() || instance.bot.entity.isDead) {
+            synchronized (this) {
+                if (bots.get(instance.bot.name) == instance) {
+                    BotLog.log(instance.bot.name + " died permanently; removing from roster");
+                    bots.remove(instance.bot.name);
+                    saveRoster(server);
                 }
-                BotLog.log("tick pos=" + bot.entity.getPosition() + " health="
-                        + bot.entity.getHealth() + " actions=" + decided.size());
+            }
+            return;
+        }
+        instance.bot.rewire(server);
+        instance.actions.applyMovement();
+
+        if (!instance.pending && instance.ticks % Math.max(20, config(server).ticksPerDecision) == 0) {
+            instance.pending = true;
+            final JsonObject observation = LLMController.observe(instance.bot, instance.ticks);
+            pool.submit(() -> {
+                try {
+                    List<LLMController.Action> decided = instance.llm.decide(observation);
+                    instance.decided.addAll(decided);
+                } catch (Throwable t) {
+                    BotLog.log("Decision error for " + instance.bot.name + ": " + t.getClass().getSimpleName());
+                } finally {
+                    instance.pending = false;
+                }
+            });
+        }
+
+        List<LLMController.Action> actions = new ArrayList<LLMController.Action>();
+        LLMController.Action action;
+        while ((action = instance.decided.poll()) != null && actions.size() < 6) {
+            actions.add(action);
+        }
+        if (!actions.isEmpty()) {
+            instance.emptyDecisions = 0;
+            instance.actions.apply(actions);
+            BotLog.log("tick " + instance.bot.name + " actions=" + actions.size()
+                    + " pos=" + instance.bot.entity.getPosition());
+        } else {
+            instance.emptyDecisions++;
+            if (instance.emptyDecisions >= 3) {
+                instance.actions.fallbackWander();
+                instance.emptyDecisions = 0;
             }
         }
     }

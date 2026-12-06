@@ -86,6 +86,21 @@ public final class AiActions {
             if (!isAllowedCommand(command)) return;
             MinecraftServer server = world.getMinecraftServer();
             server.getCommandManager().executeCommand(p, command);
+        } else if ("say".equals(a.name)) {
+            String message = args.get("message").getAsString();
+            if (message.length() > 240) message = message.substring(0, 240);
+            ChatHistory.record(p.getName(), message);
+            world.getMinecraftServer().getPlayerList()
+                    .sendMessage(new net.minecraft.util.text.TextComponentString("<" + p.getName() + "> " + message));
+        } else if ("spawnBot".equals(a.name)) {
+            String child = args.get("name").getAsString();
+            if (!child.matches("[A-Za-z0-9_]{3,16}")) return;
+            if (BotManager.instance().botCount() >= 8) return;
+            String task = args.get("task").getAsString();
+            BotManager.instance().spawn(world.getMinecraftServer(), child, p.getName(), task, true);
+            BotLog.log(p.getName() + " spawned helper " + child + " for: " + task);
+        } else if ("tellBot".equals(a.name)) {
+            BotManager.instance().tellBot(args.get("name").getAsString(), args.get("message").getAsString());
         } else if ("wait".equals(a.name)) {
             bot.forward = 0.0F;
             bot.strafe = 0.0F;
@@ -115,7 +130,8 @@ public final class AiActions {
         }
         return lower.startsWith("register ") || lower.startsWith("login ") || lower.startsWith("sellhand")
                 || lower.startsWith("balance ") || lower.startsWith("bal ") || lower.startsWith("buy ")
-                || lower.startsWith("shop") || lower.startsWith("pay ");
+                || lower.startsWith("shop") || lower.startsWith("pay ")
+                || lower.startsWith("tpa ") || lower.equals("tpaccept") || lower.equals("tpdeny");
     }
 
     /** Deterministic survival fallback when the model returns no usable tool calls. */
