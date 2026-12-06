@@ -36,7 +36,7 @@ public final class SecretStore {
             byte[] iv = new byte[16];
             System.arraycopy(data, 0, iv, 0, 12);
             byte[] cipherText = new byte[data.length - 16];
-            System.arraycopy(data, 12, cipherText, 0, cipherText.length);
+            System.arraycopy(data, 16, cipherText, 0, cipherText.length);
             Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
             String json = new String(cipher.doFinal(cipherText), StandardCharsets.UTF_8);
