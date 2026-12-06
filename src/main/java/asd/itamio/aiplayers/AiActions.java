@@ -6,6 +6,15 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.passive.EntityAnimal;
+import net.minecraft.inventory.ContainerWorkbench;
+import net.minecraft.inventory.InventoryCrafting;
+import net.minecraft.item.Item;
+import net.minecraft.item.crafting.CraftingManager;
+import net.minecraft.item.crafting.IRecipe;
+import net.minecraft.item.crafting.Ingredient;
+import net.minecraft.tileentity.TileEntityFurnace;
+import net.minecraft.util.NonNullList;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemFood;
@@ -57,6 +66,7 @@ public final class AiActions {
             BlockPos target = pos(args);
             if (nearHuman(target, 16.0D)) return;
             net.minecraft.block.state.IBlockState before = world.getBlockState(target);
+            equipBestTool(p, before);
             boolean ok = p.interactionManager.tryHarvestBlock(target);
             net.minecraft.block.state.IBlockState after = world.getBlockState(target);
             BotLog.log("dig " + target + " " + before.getBlock().getRegistryName()
@@ -119,6 +129,14 @@ public final class AiActions {
             if (nearest != null) moveTo(nearest.posX, nearest.posZ);
         } else if ("defend".equals(a.name)) {
             autoDefend();
+        } else if ("craft".equals(a.name)) {
+            craft(args.get("item").getAsString(), args.has("count") ? args.get("count").getAsInt() : 1);
+        } else if ("hunt".equals(a.name)) {
+            hunt();
+        } else if ("cook".equals(a.name)) {
+            cook();
+        } else if ("survive".equals(a.name)) {
+            survivalStep();
         } else if ("wait".equals(a.name)) {
             bot.forward = 0.0F;
             bot.strafe = 0.0F;
@@ -334,4 +352,201 @@ public final class AiActions {
             }
         }
     }
+    private void equipBestTool(EntityPlayerMP p, net.minecraft.block.state.IBlockState state) {
+        int best = -1;
+        float bestSpeed = 1.0F;
+        for (int i = 0; i < 9; i++) {
+            ItemStack stack = p.inventory.getStackInSlot(i);
+            if (stack == null || stack.isEmpty()) continue;
+            float speed = stack.getStrVsBlock(state);
+            if (speed > bestSpeed) { bestSpeed = speed; best = i; }
+        }
+        if (best >= 0) p.inventory.currentItem = best;
+    }
+
+    private int findItemSlot(EntityPlayerMP p, String needle) {
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = p.inventory.getStackInSlot(i);
+            if (stack == null || stack.isEmpty()) continue;
+            String reg = String.valueOf(stack.getItem().getRegistryName()).toLowerCase(java.util.Locale.ROOT);
+            String disp = stack.getDisplayName().toLowerCase(java.util.Locale.ROOT).replace(' ', '_');
+            if (reg.contains(needle) || disp.contains(needle)) return i;
+        }
+        return -1;
+    }
+
+    private boolean hasFood(EntityPlayerMP p) {
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = p.inventory.getStackInSlot(i);
+            if (stack != null && !stack.isEmpty() && stack.getItem() instanceof ItemFood) return true;
+        }
+        return false;
+    }
+
+    private static boolean outputMatches(ItemStack out, String want) {
+        if (out == null || out.isEmpty()) return false;
+        String w = want.toLowerCase(java.util.Locale.ROOT);
+        String reg = String.valueOf(out.getItem().getRegistryName()).toLowerCase(java.util.Locale.ROOT);
+        String disp = out.getDisplayName().toLowerCase(java.util.Locale.ROOT).replace(' ', '_');
+        return reg.contains(w) || disp.contains(w);
+    }
+
+    private int findIngredientSlot(EntityPlayerMP p, Ingredient ingredient, java.util.Map<Integer, Integer> planned) {
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = p.inventory.getStackInSlot(i);
+            if (stack == null || stack.isEmpty()) continue;
+            if (!ingredient.apply(stack)) continue;
+            int already = planned.getOrDefault(i, 0);
+            if (stack.getCount() > already) return i;
+        }
+        return -1;
+    }
+
+    /** Crafts a named item using the real 3x3 crafting registry. */
+    private void craft(String want, int count) {
+        EntityPlayerMP p = bot.entity;
+        for (int n = 0; n < Math.max(1, Math.min(count, 4)); n++) {
+            IRecipe chosen = null;
+            java.util.Map<Integer, Integer> planned = null;
+            InventoryCrafting grid = null;
+            for (IRecipe recipe : CraftingManager.getInstance().getRecipeList()) {
+                ItemStack out = recipe.getRecipeOutput();
+                if (!outputMatches(out, want)) continue;
+                ContainerWorkbench container = new ContainerWorkbench(p.inventory, p.world, p.getPosition());
+                InventoryCrafting candidate = container.craftMatrix;
+                for (int i = 0; i < candidate.getSizeInventory(); i++) candidate.setInventorySlotContents(i, ItemStack.EMPTY);
+                NonNullList<Ingredient> ingredients = recipe.getIngredients();
+                java.util.Map<Integer, Integer> used = new java.util.HashMap<Integer, Integer>();
+                boolean ok = true;
+                for (int i = 0; i < ingredients.size() && i < candidate.getSizeInventory(); i++) {
+                    Ingredient ingredient = ingredients.get(i);
+                    if (ingredient == Ingredient.EMPTY) continue;
+                    int slot = findIngredientSlot(p, ingredient, used);
+                    if (slot < 0) { ok = false; break; }
+                    candidate.setInventorySlotContents(i, p.inventory.getStackInSlot(slot).copy());
+                    used.put(slot, used.getOrDefault(slot, 0) + 1);
+                }
+                if (!ok || !recipe.matches(candidate, p.world)) continue;
+                chosen = recipe;
+                planned = used;
+                grid = candidate;
+                break;
+            }
+            if (chosen == null) {
+                BotLog.log(p.getName() + " craft " + want + ": no matching recipe/ingredients");
+                return;
+            }
+            ItemStack result = chosen.getCraftingResult(grid);
+            for (java.util.Map.Entry<Integer, Integer> entry : planned.entrySet()) {
+                p.inventory.decrStackSize(entry.getKey(), entry.getValue());
+            }
+            p.inventory.addItemStackToInventory(result.copy());
+            for (int i = 0; i < grid.getSizeInventory(); i++) grid.setInventorySlotContents(i, ItemStack.EMPTY);
+            BotLog.log(p.getName() + " crafted " + result.getDisplayName() + " x" + result.getCount());
+        }
+    }
+
+    private void hunt() {
+        EntityPlayerMP p = bot.entity;
+        EntityAnimal target = null;
+        double best = Double.MAX_VALUE;
+        for (Entity e : p.world.getEntitiesWithinAABB(EntityAnimal.class, p.getEntityBoundingBox().grow(20.0D))) {
+            double d = e.getDistanceSq(p);
+            if (d < best) { best = d; target = (EntityAnimal) e; }
+        }
+        if (target == null) { BotLog.log(p.getName() + " hunt: no animals nearby"); return; }
+        if (Math.sqrt(best) > 3.0D) {
+            moveTo(target.posX, target.posZ);
+        } else {
+            attack(p, target);
+            BotLog.log(p.getName() + " hunted " + target.getName());
+        }
+    }
+
+    private void cook() {
+        EntityPlayerMP p = bot.entity;
+        net.minecraft.world.World world = p.world;
+        BlockPos furnacePos = null;
+        for (int dx = -6; dx <= 6 && furnacePos == null; dx++)
+            for (int dy = -3; dy <= 3 && furnacePos == null; dy++)
+                for (int dz = -6; dz <= 6 && furnacePos == null; dz++) {
+                    BlockPos pos = p.getPosition().add(dx, dy, dz);
+                    if (world.getBlockState(pos).getBlock() == net.minecraft.init.Blocks.FURNACE) furnacePos = pos;
+                }
+        if (furnacePos == null) {
+            int slot = -1;
+            for (int i = 0; i < 9; i++) {
+                ItemStack s = p.inventory.getStackInSlot(i);
+                if (s != null && !s.isEmpty() && s.getItem() == Item.getItemFromBlock(net.minecraft.init.Blocks.FURNACE)) { slot = i; break; }
+            }
+            if (slot < 0) { BotLog.log(p.getName() + " cook: no furnace"); return; }
+            BlockPos target = p.getPosition().add(1, 0, 0);
+            placeAt(p, target, slot);
+            furnacePos = target;
+        }
+        net.minecraft.tileentity.TileEntity te = world.getTileEntity(furnacePos);
+        if (!(te instanceof TileEntityFurnace)) return;
+        TileEntityFurnace furnace = (TileEntityFurnace) te;
+        ItemStack output = furnace.getStackInSlot(2);
+        if (output != null && !output.isEmpty()) {
+            p.inventory.addItemStackToInventory(output.copy());
+            furnace.setInventorySlotContents(2, ItemStack.EMPTY);
+            BotLog.log(p.getName() + " collected cooked " + output.getDisplayName());
+            return;
+        }
+        if (!furnace.getStackInSlot(0).isEmpty()) return;
+        int foodSlot = -1;
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = p.inventory.getStackInSlot(i);
+            if (s != null && !s.isEmpty() && s.getItem() instanceof ItemFood) { foodSlot = i; break; }
+        }
+        int fuelSlot = -1;
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = p.inventory.getStackInSlot(i);
+            if (s != null && !s.isEmpty() && TileEntityFurnace.getItemBurnTime(s) > 0 && i != foodSlot) { fuelSlot = i; break; }
+        }
+        if (foodSlot < 0 || fuelSlot < 0) { BotLog.log(p.getName() + " cook: no food/fuel"); return; }
+        furnace.setInventorySlotContents(0, p.inventory.getStackInSlot(foodSlot).copy());
+        furnace.setInventorySlotContents(1, p.inventory.getStackInSlot(fuelSlot).copy());
+        p.inventory.decrStackSize(foodSlot, 1);
+        p.inventory.decrStackSize(fuelSlot, 1);
+        BotLog.log(p.getName() + " loaded furnace with food and fuel");
+    }
+
+    /** Deterministic progression: wood -> planks -> table -> tools -> stone -> food -> base. */
+    public void survivalStep() {
+        EntityPlayerMP p = bot.entity;
+        if (p.getHealth() < 10.0F && eat(p)) return;
+        if (findItemSlot(p, "log") >= 0 && findItemSlot(p, "planks") < 0) { craft("planks", 1); return; }
+        if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "crafting_table") < 0) { craft("crafting_table", 1); return; }
+        if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "wooden_pickaxe") < 0) { craft("wooden_pickaxe", 1); return; }
+        if (findItemSlot(p, "wooden_pickaxe") >= 0 && findItemSlot(p, "cobblestone") < 0) { digNearest("stone"); return; }
+        if (findItemSlot(p, "cobblestone") >= 0 && findItemSlot(p, "stone_pickaxe") < 0) { craft("stone_pickaxe", 1); return; }
+        if (findItemSlot(p, "cobblestone") >= 0 && findItemSlot(p, "stone_sword") < 0) { craft("stone_sword", 1); return; }
+        if (!hasFood(p)) { hunt(); return; }
+        if (findItemSlot(p, "furnace") >= 0) { cook(); return; }
+        buildShelter(p);
+    }
+
+    private void digNearest(String blockNeedle) {
+        EntityPlayerMP p = bot.entity;
+        BlockPos origin = p.getPosition();
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dy = -3; dy <= 4; dy++) {
+                for (int dz = -8; dz <= 8; dz++) {
+                    BlockPos pos = origin.add(dx, dy, dz);
+                    String name = String.valueOf(p.world.getBlockState(pos).getBlock().getRegistryName());
+                    if (!name.contains(blockNeedle)) continue;
+                    if (nearHuman(pos, 16.0D)) continue;
+                    moveTo(pos.getX(), pos.getZ());
+                    equipBestTool(p, p.world.getBlockState(pos));
+                    p.interactionManager.tryHarvestBlock(pos);
+                    BotLog.log(p.getName() + " survival dig " + pos + " " + name);
+                    return;
+                }
+            }
+        }
+        fallbackWander();
+    }
+
 }

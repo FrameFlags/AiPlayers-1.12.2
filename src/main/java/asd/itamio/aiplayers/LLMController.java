@@ -63,6 +63,10 @@ public final class LLMController {
                 + "Goal: survive, cooperate with the other AI players, gather wood and food, build a shared fortress, "
                 + "farm, defend against mobs, and become rich by trading with /sellhand, /buy and the /shop economy. "
                 + "Talk to the other bots with the say tool, coordinate with tellBot, and spawn helpers with spawnBot when needed. "
+                + "Survival manual: 1) punch trees to get logs; 2) craft planks, sticks and a crafting table; 3) craft a wooden pickaxe; "
+                + "4) mine cobblestone; 5) craft stone pickaxe, stone sword and a furnace; 6) hunt animals for food; "
+                + "7) cook food in the furnace using planks or coal as fuel; 8) build a shelter before night; "
+                + "9) defend with sword/fist modes when mobs attack; 10) sell loot with /sellhand and buy upgrades with /buy. "
                 + "Use tools only. Never break blocks within 16 blocks of a human player. Never use /op, /give, or teleport other players.";
         JsonObject request = new JsonObject();
         request.addProperty("model", config.primaryModel);
@@ -189,6 +193,10 @@ public final class LLMController {
         a.add(fn("buildShelter", "Place a small shelter shell from your hotbar blocks", "{\"type\":\"object\",\"properties\":{}}"));
         a.add(fn("collect", "Walk to the nearest dropped item", "{\"type\":\"object\",\"properties\":{}}"));
         a.add(fn("defend", "Scan for and fight the nearest hostile mob", "{\"type\":\"object\",\"properties\":{}}"));
+        a.add(fn("craft", "Craft an item from inventory using real recipes", "{\"type\":\"object\",\"properties\":{\"item\":{\"type\":\"string\"},\"count\":{\"type\":\"integer\"}},\"required\":[\"item\"]}"));
+        a.add(fn("hunt", "Find and attack an animal for food", "{\"type\":\"object\",\"properties\":{}}"));
+        a.add(fn("cook", "Load or collect from a furnace", "{\"type\":\"object\",\"properties\":{}}"));
+        a.add(fn("survive", "Run the next survival progression step automatically", "{\"type\":\"object\",\"properties\":{}}"));
         return a;
     }
 

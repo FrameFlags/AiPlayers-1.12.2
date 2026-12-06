@@ -350,7 +350,7 @@ public final class BotManager {
         } else {
             instance.emptyDecisions++;
             if (instance.emptyDecisions >= 3) {
-                instance.actions.fallbackWander();
+                instance.actions.survivalStep();
                 instance.emptyDecisions = 0;
             }
         }
