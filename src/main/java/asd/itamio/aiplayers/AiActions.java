@@ -97,8 +97,12 @@ public final class AiActions {
             if (!child.matches("[A-Za-z0-9_]{3,16}")) return;
             if (BotManager.instance().botCount() >= 8) return;
             String task = args.get("task").getAsString();
-            BotManager.instance().spawn(world.getMinecraftServer(), child, p.getName(), task, true);
-            BotLog.log(p.getName() + " spawned helper " + child + " for: " + task);
+            try {
+                BotManager.instance().spawn(world.getMinecraftServer(), child, p.getName(), task, true);
+                BotLog.log(p.getName() + " spawned helper " + child + " for: " + task);
+            } catch (Exception e) {
+                BotLog.log("spawnBot failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            }
         } else if ("tellBot".equals(a.name)) {
             BotManager.instance().tellBot(args.get("name").getAsString(), args.get("message").getAsString());
         } else if ("wait".equals(a.name)) {
