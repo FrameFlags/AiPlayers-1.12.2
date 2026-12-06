@@ -517,12 +517,20 @@ public final class AiActions {
     public void survivalStep() {
         EntityPlayerMP p = bot.entity;
         if (p.getHealth() < 10.0F && eat(p)) return;
+        // Pick up drops from the tree/stone we just broke before doing anything else.
+        for (Entity e : p.world.getEntitiesWithinAABB(EntityItem.class, p.getEntityBoundingBox().grow(20.0D))) {
+            moveTo(e.posX, e.posZ);
+            return;
+        }
         if (findItemSlot(p, "log") >= 0 && findItemSlot(p, "planks") < 0) { craft("planks", 1); return; }
         if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "crafting_table") < 0) { craft("crafting_table", 1); return; }
         if (findItemSlot(p, "planks") >= 0 && findItemSlot(p, "wooden_pickaxe") < 0) { craft("wooden_pickaxe", 1); return; }
         if (findItemSlot(p, "wooden_pickaxe") >= 0 && findItemSlot(p, "cobblestone") < 0) { digNearest("stone"); return; }
         if (findItemSlot(p, "cobblestone") >= 0 && findItemSlot(p, "stone_pickaxe") < 0) { craft("stone_pickaxe", 1); return; }
         if (findItemSlot(p, "cobblestone") >= 0 && findItemSlot(p, "stone_sword") < 0) { craft("stone_sword", 1); return; }
+        BotLog.log(p.getName() + " survival step: logs=" + findItemSlot(p, "log")
+                + " planks=" + findItemSlot(p, "planks") + " pick=" + findItemSlot(p, "pickaxe")
+                + " cobble=" + findItemSlot(p, "cobblestone") + " food=" + hasFood(p));
         if (!hasFood(p)) { hunt(); return; }
         if (findItemSlot(p, "furnace") >= 0) { cook(); return; }
         buildShelter(p);
