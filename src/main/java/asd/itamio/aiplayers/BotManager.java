@@ -78,6 +78,16 @@ public final class BotManager {
         deathCountdown = -1;
     }
 
+    public synchronized BotPlayer activeBot() {
+        return bot;
+    }
+
+    public synchronized void killActive() {
+        if (bot != null && bot.entity != null) {
+            bot.entity.onDeath(net.minecraft.util.DamageSource.GENERIC);
+        }
+    }
+
     public synchronized String status() {
         if (bot == null) return "no AI bot active";
         EntityPlayerMP p = bot.entity;
