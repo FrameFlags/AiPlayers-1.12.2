@@ -9,12 +9,12 @@ import java.io.FileWriter;
 
 /** Configuration stored in config/aiplayers.json. Keys are never stored here. */
 public final class AiConfig {
-    public String primaryEndpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
-    public String primaryModel = "nvidia/nemotron-3.5-lightning-30b-a3b";
-    public String primaryKeyField = "nim";
-    public String fallbackEndpoint = "https://opencode.ai/inference/go/openai/v1/chat/completions";
-    public String fallbackModel = "beam-contributor";
-    public String fallbackKeyField = "beam";
+    public String primaryEndpoint = "https://opencode.ai/inference/go/openai/v1/chat/completions";
+    public String primaryModel = "subq-savant-1.4-free";
+    public String primaryKeyField = "beam";
+    public String fallbackEndpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
+    public String fallbackModel = "nvidia/nemotron-3.5-lightning-30b-a3b";
+    public String fallbackKeyField = "nim";
     public int ticksPerDecision = 40;
     public int maxTokens = 512;
     public int timeoutMs = 15000;
