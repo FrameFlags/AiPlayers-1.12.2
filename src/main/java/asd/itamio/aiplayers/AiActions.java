@@ -579,12 +579,19 @@ public final class AiActions {
             } catch (Exception ignored) {
             }
         }
-        for (String name : new String[] { "RECIPES", "recipes", "instance" }) {
+        for (String name : new String[] { "field_193380_a", "RECIPES", "recipes", "instance" }) {
             try {
                 java.lang.reflect.Field f = CraftingManager.class.getDeclaredField(name);
                 f.setAccessible(true);
                 Object value = f.get(null);
                 if (value instanceof java.util.List) return (java.util.List<IRecipe>) value;
+                if (value instanceof Iterable) {
+                    java.util.List<IRecipe> out = new java.util.ArrayList<IRecipe>();
+                    for (Object entry : (Iterable<?>) value) {
+                        if (entry instanceof IRecipe) out.add((IRecipe) entry);
+                    }
+                    return out;
+                }
             } catch (Exception ignored) {
             }
         }
