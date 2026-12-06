@@ -171,6 +171,10 @@ public final class BotManager {
     }
 
     public synchronized void stop(MinecraftServer server, String name) {
+        stop(server, name, true);
+    }
+
+    private synchronized void stop(MinecraftServer server, String name, boolean saveRoster) {
         BotInstance instance = bots.remove(name);
         if (instance == null) return;
         EntityPlayerMP entity = instance.bot.entity;
@@ -183,13 +187,18 @@ public final class BotManager {
                 entity.world.removeEntity(entity);
             } catch (Exception ignored) {
             }
+            try {
+                if (instance.bot.connection != null) instance.bot.connection.shutdown();
+            } catch (Exception ignored) {
+            }
         }
-        saveRoster(server);
+        if (saveRoster) saveRoster(server);
         BotLog.log("Stopped " + name);
     }
 
     public synchronized void stopAll(MinecraftServer server) {
-        for (String name : new ArrayList<String>(bots.keySet())) stop(server, name);
+        // Server shutdown must NOT wipe the roster: living bots are restored on next start.
+        for (String name : new ArrayList<String>(bots.keySet())) stop(server, name, false);
     }
 
     public synchronized String status() {

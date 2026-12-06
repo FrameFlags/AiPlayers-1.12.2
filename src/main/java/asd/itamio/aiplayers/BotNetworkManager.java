@@ -12,9 +12,12 @@ import java.net.SocketAddress;
 
 /** Local, packet-sinking connection used to join an AI player without a TCP client. */
 public final class BotNetworkManager extends NetworkManager {
+    private EmbeddedChannel embedded;
+
     public BotNetworkManager() throws Exception {
         super(EnumPacketDirection.SERVERBOUND);
         EmbeddedChannel channel = new EmbeddedChannel();
+        this.embedded = channel;
         channel.pipeline().addLast("aiplayers_sink", this);
         channelActive(channel.pipeline().context(this));
     }
@@ -48,5 +51,13 @@ public final class BotNetworkManager extends NetworkManager {
     @Override
     public SocketAddress getRemoteAddress() {
         return new InetSocketAddress("127.0.0.1", 0);
+    }
+
+    /** Close the local channel so the server can shut down cleanly. */
+    public void shutdown() {
+        try {
+            if (embedded != null) embedded.close();
+        } catch (Exception ignored) {
+        }
     }
 }
