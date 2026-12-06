@@ -77,13 +77,18 @@ public final class BotManager {
         return rosterFile;
     }
 
+    public synchronized void requestRosterRestore() {
+        rosterPending = true;
+    }
+
     public synchronized void loadRoster(MinecraftServer server) {
-        bots.clear();
+        if (!bots.isEmpty()) return;
         File file = roster(server);
         if (!file.isFile()) return;
         try (FileReader reader = new FileReader(file)) {
             BotRecord[] records = gson.fromJson(reader, BotRecord[].class);
             if (records == null) return;
+            BotLog.log("Restoring " + records.length + " AI bot(s) from roster");
             for (BotRecord record : records) {
                 if (record == null || record.name == null) continue;
                 try {
@@ -272,6 +277,11 @@ public final class BotManager {
         if (event.phase != TickEvent.Phase.START) return;
         MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
         if (server == null) return;
+        serverTicks++;
+        if (rosterPending && serverTicks >= 100) {
+            rosterPending = false;
+            loadRoster(server);
+        }
         List<BotInstance> snapshot;
         synchronized (this) {
             snapshot = new ArrayList<BotInstance>(bots.values());

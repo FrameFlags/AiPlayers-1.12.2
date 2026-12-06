@@ -6,7 +6,7 @@ import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 
-@Mod(modid = "aiplayers", name = "AiPlayers", version = "1.0.14", acceptedMinecraftVersions = "[1.12.2]")
+@Mod(modid = "aiplayers", name = "AiPlayers", version = "1.0.15", acceptedMinecraftVersions = "[1.12.2]")
 public class AiPlayersMod {
     @Mod.Instance("aiplayers")
     public static AiPlayersMod instance;
@@ -26,6 +26,7 @@ public class AiPlayersMod {
         event.registerServerCommand(new TpaCommands.TpAccept());
         event.registerServerCommand(new TpaCommands.TpDeny());
         BotLog.log("/aibot registered. Use /aibot spawn <name> to join an AI player.");
+        BotManager.instance().requestRosterRestore();
     }
 
     @Mod.EventHandler
