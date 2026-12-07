@@ -138,6 +138,9 @@ public final class LLMController {
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("Accept", "application/json");
+        // Cloudflare (the quick tunnel) rejects Java's default user agent with 1010.
+        conn.setRequestProperty("User-Agent", "curl/8.7.1");
         conn.setRequestProperty("Authorization", "Bearer " + key);
         conn.setConnectTimeout(5000);
         conn.setReadTimeout(config.timeoutMs);
